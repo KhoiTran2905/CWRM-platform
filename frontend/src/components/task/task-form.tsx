@@ -1,0 +1,669 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState, useState, type FormEvent } from "react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Info,
+  Loader2,
+  Plus,
+  Save,
+} from "lucide-react";
+import {
+  createTaskAction,
+  updateTaskAction,
+  type TaskFormState,
+} from "@/components/task/actions";
+import {
+  assignmentModeLabel,
+  deadlineTypeLabel,
+  formatDateTimeUtc,
+  toDateTimeLocalUtc,
+  toIsoFromDateTimeLocal,
+} from "@/components/task/task-format";
+import type {
+  Task,
+  TaskAssignmentMode,
+  TaskDeadlineType,
+  TaskFormOptions,
+  TaskPriority,
+} from "@/lib/task/types";
+
+const initialState: TaskFormState = { status: "idle" };
+
+const priorityOptions: Array<{ value: TaskPriority; label: string }> = [
+  { value: "LOW", label: "Thấp" },
+  { value: "MEDIUM", label: "Trung bình" },
+  { value: "HIGH", label: "Cao" },
+  { value: "CRITICAL", label: "Khẩn cấp" },
+];
+
+const deadlineTypeOptions: Array<{ value: TaskDeadlineType; label: string }> = [
+  { value: "FLEXIBLE", label: "Linh hoạt" },
+  { value: "FIXED", label: "Cố định" },
+];
+
+const assignmentModeOptions: Array<{ value: TaskAssignmentMode; label: string }> = [
+  { value: "DIRECT", label: "Giao trực tiếp" },
+  { value: "OPEN_WORK", label: "Nhận việc tự do" },
+];
+
+function FieldErrors({ messages }: { messages?: string[] }) {
+  if (!messages?.length) return null;
+  return (
+    <>
+      {messages.map((message) => (
+        <p className="field-hint-error" key={message}>
+          {message}
+        </p>
+      ))}
+    </>
+  );
+}
+
+export function TaskForm({
+  mode,
+  options,
+  task,
+  cancelHref,
+}: {
+  mode: "create" | "edit";
+  options: TaskFormOptions;
+  task?: Task;
+  cancelHref: string;
+}) {
+  const isEdit = mode === "edit" && task;
+  const initialTeamId = task?.teamId ?? options.teams[0]?.id ?? "";
+  const initialAccountable =
+    task?.accountableUserId ??
+    options.accountableUsers.find((item) => item.teamId === initialTeamId)?.userId ??
+    "";
+
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [description, setDescription] = useState(task?.description ?? "");
+  const [teamId, setTeamId] = useState(initialTeamId);
+  const [accountableUserId, setAccountableUserId] = useState(initialAccountable);
+  const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? "MEDIUM");
+  const [deadlineType, setDeadlineType] = useState<TaskDeadlineType>(
+    task?.deadlineType ?? "FLEXIBLE",
+  );
+  const [assignmentMode, setAssignmentMode] = useState<TaskAssignmentMode>(
+    task?.assignmentMode ?? "DIRECT",
+  );
+  const [deadlineLocal, setDeadlineLocal] = useState(toDateTimeLocalUtc(task?.deadlineAt));
+  const initialDeadlineLocal = toDateTimeLocalUtc(task?.deadlineAt);
+  const initialDeadlineIso = task?.deadlineAt ?? "";
+  const [deadlineIso, setDeadlineIso] = useState(initialDeadlineIso);
+  const [effort, setEffort] = useState(
+    task?.effortEstimateHours === null || task?.effortEstimateHours === undefined
+      ? ""
+      : String(task.effortEstimateHours),
+  );
+  const [requiredPeople, setRequiredPeople] = useState(
+    String(task?.requiredPeople ?? 1),
+  );
+  const [roleIds, setRoleIds] = useState<string[]>(task?.requiredRoleIds ?? []);
+  const [skillIds, setSkillIds] = useState<string[]>(task?.requiredSkillIds ?? []);
+  const initialDeadlineType = task?.deadlineType ?? "FLEXIBLE";
+  const [reason, setReason] = useState("");
+  const [localFields, setLocalFields] = useState<Record<string, string[]>>({});
+
+  const action: (
+    previous: TaskFormState,
+    formData: FormData,
+  ) => Promise<TaskFormState> =
+    isEdit && task ? updateTaskAction.bind(null, task.id) : createTaskAction;
+  const [state, formAction, pending] = useActionState(action, initialState);
+
+  const managers = options.accountableUsers.filter((item) => item.teamId === teamId);
+  const teamMembersFailed = Boolean(teamId && options.failedTeamIds?.includes(teamId));
+  const fieldErrors = (name: string) => localFields[name] ?? state.fields?.[name];
+
+  function clearLocal(name: string) {
+    setLocalFields((current) => {
+      if (!current[name]) return current;
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
+  }
+
+  function changeTeam(nextTeamId: string) {
+    setTeamId(nextTeamId);
+    clearLocal("teamId");
+    const firstManager = options.accountableUsers.find(
+      (item) => item.teamId === nextTeamId,
+    );
+    setAccountableUserId(firstManager?.userId ?? "");
+    clearLocal("accountableUserId");
+  }
+
+  function changeDeadline(value: string) {
+    setDeadlineLocal(value);
+    if (isEdit && value && value === initialDeadlineLocal && initialDeadlineIso) {
+      setDeadlineIso(initialDeadlineIso);
+    } else {
+      setDeadlineIso(value ? toIsoFromDateTimeLocal(value) : "");
+    }
+    clearLocal("deadlineAt");
+  }
+
+  function toggle(listValue: string[], setList: (next: string[]) => void, id: string) {
+    setList(listValue.includes(id) ? listValue.filter((item) => item !== id) : [...listValue, id]);
+  }
+
+  function validate(): Record<string, string[]> {
+    const next: Record<string, string[]> = {};
+    if (!title.trim()) {
+      next.title = ["Nhập tiêu đề công việc."];
+    } else if (Array.from(title.trim()).length > 200) {
+      next.title = ["Tiêu đề không được vượt quá 200 ký tự."];
+    }
+    if (!deadlineIso) {
+      next.deadlineAt = ["Chọn hạn hoàn thành."];
+    }
+    if (!isEdit) {
+      if (!teamId) next.teamId = ["Chọn nhóm phụ trách."];
+      if (teamMembersFailed) {
+        next.accountableUserId = [
+          "Không thể tải danh sách thành viên của nhóm để chọn người phê duyệt.",
+        ];
+      } else if (!accountableUserId) {
+        next.accountableUserId = ["Chọn người phê duyệt (A)."];
+      }
+      if (!/^\d+$/.test(requiredPeople) || Number(requiredPeople) < 1) {
+        next.requiredPeople = ["Số người cần phải là số nguyên từ 1 trở lên."];
+      }
+    }
+    if (effort && !/^\d+(\.\d{1,2})?$/.test(effort)) {
+      next.effortEstimateHours = [
+        "Ước lượng phải là số không âm, tối đa 2 chữ số thập phân.",
+      ];
+    }
+    // Yêu cầu lý do khi: (1) đổi loại hạn (cả hai chiều FLEXIBLE↔FIXED),
+    // hoặc (2) đổi thời điểm hạn khi loại hạn là FIXED (cả trước và sau khi đổi).
+    // Không yêu cầu: hạn thực tế không đổi, hoặc chỉ đổi thời điểm của hạn FLEXIBLE.
+    if (isEdit && task) {
+      const typeChanged = deadlineType !== initialDeadlineType;
+      const timeChanged = deadlineIso !== initialDeadlineIso;
+      const needsReason =
+        typeChanged || (timeChanged && (initialDeadlineType === "FIXED" || deadlineType === "FIXED"));
+      if (needsReason && !reason.trim()) {
+        next.reason = ["Nhập lý do khi đổi loại hạn hoặc đổi thời điểm hạn Cố định."];
+      }
+    }
+    return next;
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    const next = validate();
+    setLocalFields(next);
+    if (Object.keys(next).length > 0) {
+      event.preventDefault();
+    }
+  }
+
+  return (
+    <form className="panel task-form" action={formAction} onSubmit={handleSubmit} noValidate>
+      {state.status === "error" ? (
+        <div className="task-alert task-alert-error" role="alert">
+          <AlertCircle size={17} />
+          <div>
+            <strong>Không thể lưu công việc</strong>
+            <p>{state.message}</p>
+          </div>
+        </div>
+      ) : null}
+
+      {state.status === "conflict" ? (
+        <div className="task-alert task-alert-warning" role="alert">
+          <AlertCircle size={17} />
+          <div>
+            <strong>Dữ liệu đã thay đổi</strong>
+            <p>
+              {state.message}
+              {state.currentVersion ? ` Phiên bản hiện tại: ${state.currentVersion}.` : ""}
+            </p>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => window.location.reload()}
+            >
+              Tải lại trang
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {!isEdit ? (
+        <div className="task-alert task-alert-info" role="status">
+          <Info size={17} />
+          <div>
+            <strong>Công việc mới bắt đầu ở trạng thái Chờ thực hiện</strong>
+            <p>
+              Hệ thống luôn tạo task với tiến độ 0% và đúng một người phê duyệt (A). Luồng
+              giao việc/nhận việc được xử lý ở màn hình riêng; biểu mẫu này chỉ lưu hình
+              thức nhận việc.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="task-form-section">
+        <div className="task-form-section-heading">
+          <span className="step-number">1</span>
+          <div>
+            <h2>Thông tin cốt lõi</h2>
+            <p>Tiêu đề, nhóm phụ trách, người phê duyệt và hạn hoàn thành.</p>
+          </div>
+        </div>
+
+        <div className="form-grid">
+          <label className="field field-wide">
+            Tiêu đề công việc
+            <input
+              name="title"
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                clearLocal("title");
+              }}
+              placeholder="Ví dụ: Thiết kế banner quảng bá chiến dịch Q4"
+              aria-invalid={Boolean(fieldErrors("title"))}
+              disabled={pending}
+              required
+            />
+            <FieldErrors messages={fieldErrors("title")} />
+          </label>
+
+          {task ? (
+            <div className="task-readonly-field">
+              <span>Nhóm phụ trách</span>
+              <strong>{task.teamName}</strong>
+              <small>Không thể đổi nhóm sau khi tạo task.</small>
+            </div>
+          ) : (
+            <label className="field">
+              Nhóm phụ trách
+              <select
+                name="teamId"
+                value={teamId}
+                onChange={(event) => changeTeam(event.target.value)}
+                aria-invalid={Boolean(fieldErrors("teamId"))}
+                disabled={pending}
+                required
+              >
+                <option value="">Chọn nhóm</option>
+                {options.teams.map((team) => (
+                  <option value={team.id} key={team.id}>
+                    {team.name}
+                  </option>
+                ))}
+              </select>
+              <FieldErrors messages={fieldErrors("teamId")} />
+            </label>
+          )}
+
+          {task ? (
+            <div className="task-readonly-field">
+              <span>Người phê duyệt (A)</span>
+              <strong>{task.accountableUser.displayName}</strong>
+              <small>Chuyển A dùng thao tác riêng ngoài phạm vi màn hình này.</small>
+            </div>
+          ) : (
+            <label className="field">
+              Người phê duyệt (A - Accountable)
+              <select
+                name="accountableUserId"
+                value={accountableUserId}
+                onChange={(event) => {
+                  setAccountableUserId(event.target.value);
+                  clearLocal("accountableUserId");
+                }}
+                aria-invalid={Boolean(fieldErrors("accountableUserId"))}
+                disabled={pending || !teamId || teamMembersFailed || managers.length === 0}
+                required
+              >
+                <option value="">
+                  {!teamId
+                    ? "Chọn nhóm phụ trách trước"
+                    : teamMembersFailed
+                      ? "Không tải được danh sách Manager của nhóm"
+                      : managers.length
+                        ? "Chọn người phê duyệt"
+                        : "Nhóm chưa có Manager ACTIVE"}
+                </option>
+                {managers.map((manager) => (
+                  <option value={manager.userId} key={`${manager.teamId}-${manager.userId}`}>
+                    {manager.displayName}
+                  </option>
+                ))}
+              </select>
+              <FieldErrors messages={fieldErrors("accountableUserId")} />
+              {teamMembersFailed ? (
+                <p className="field-hint-error">
+                  Không thể tải danh sách thành viên của nhóm để xác định người phê duyệt (A). Vui lòng thử tải lại trang.
+                </p>
+              ) : teamId && managers.length === 0 ? (
+                <p className="field-hint-error">
+                  Nhóm này hiện chưa có Manager đang hoạt động (ACTIVE) để chọn làm người phê duyệt.
+                </p>
+              ) : (
+                <span className="field-hint">
+                  A phải là Manager ACTIVE của workspace và thành viên ACTIVE của nhóm.
+                </span>
+              )}
+            </label>
+          )}
+
+          <label className="field">
+            Hạn hoàn thành (UTC)
+            <input
+              type="datetime-local"
+              value={deadlineLocal}
+              onChange={(event) => changeDeadline(event.target.value)}
+              aria-invalid={Boolean(fieldErrors("deadlineAt"))}
+              disabled={pending}
+              required
+            />
+            <input type="hidden" name="deadlineAt" value={deadlineIso} />
+            {isEdit ? <input type="hidden" name="initialDeadlineAt" value={initialDeadlineIso} /> : null}
+            <FieldErrors messages={fieldErrors("deadlineAt")} />
+            <span className="field-hint">
+              {deadlineIso ? `Đã chọn: ${formatDateTimeUtc(deadlineIso)}` : "Chọn ngày và giờ theo UTC."}
+            </span>
+          </label>
+
+          <label className="field">
+            Loại hạn
+            <select
+              name="deadlineType"
+              value={deadlineType}
+              onChange={(event) => {
+                setDeadlineType(event.target.value as TaskDeadlineType);
+                clearLocal("deadlineType");
+              }}
+              aria-invalid={Boolean(fieldErrors("deadlineType"))}
+              disabled={pending}
+            >
+              {deadlineTypeOptions.map((option) => (
+                <option value={option.value} key={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <FieldErrors messages={fieldErrors("deadlineType")} />
+          </label>
+
+          <label className="field">
+            Mức độ ưu tiên
+            <select
+              name="priority"
+              value={priority}
+              onChange={(event) => {
+                setPriority(event.target.value as TaskPriority);
+                clearLocal("priority");
+              }}
+              aria-invalid={Boolean(fieldErrors("priority"))}
+              disabled={pending}
+            >
+              {priorityOptions.map((option) => (
+                <option value={option.value} key={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <FieldErrors messages={fieldErrors("priority")} />
+          </label>
+
+          <label className="field">
+            Ước lượng thời gian (giờ)
+            <input
+              name="effortEstimateHours"
+              type="number"
+              min="0"
+              max="999999.99"
+              step="0.01"
+              value={effort}
+              onChange={(event) => {
+                setEffort(event.target.value);
+                clearLocal("effortEstimateHours");
+              }}
+              placeholder="Ví dụ: 8"
+              aria-invalid={Boolean(fieldErrors("effortEstimateHours"))}
+              disabled={pending}
+            />
+            <FieldErrors messages={fieldErrors("effortEstimateHours")} />
+          </label>
+
+          {task ? (
+            <div className="task-readonly-field">
+              <span>Hình thức nhận việc</span>
+              <strong>{assignmentModeLabel(task.assignmentMode)}</strong>
+              <small>Không thể đổi hình thức sau khi tạo task.</small>
+            </div>
+          ) : (
+            <label className="field">
+              Hình thức nhận việc
+              <select
+                name="assignmentMode"
+                value={assignmentMode}
+                onChange={(event) => {
+                  setAssignmentMode(event.target.value as TaskAssignmentMode);
+                  clearLocal("assignmentMode");
+                }}
+                aria-invalid={Boolean(fieldErrors("assignmentMode"))}
+                disabled={pending}
+              >
+                {assignmentModeOptions.map((option) => (
+                  <option value={option.value} key={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <FieldErrors messages={fieldErrors("assignmentMode")} />
+            </label>
+          )}
+
+          {task ? (
+            <div className="task-readonly-field">
+              <span>Số người cần</span>
+              <strong>{task.requiredPeople} người</strong>
+              <small>
+                Đổi số người cần tại{" "}
+                <Link className="text-link" href={`${cancelHref}#required-people`}>
+                  trang chi tiết công việc
+                </Link>
+                .
+              </small>
+            </div>
+          ) : (
+            <label className="field">
+              Số người cần
+              <input
+                name="requiredPeople"
+                type="number"
+                min="1"
+                step="1"
+                value={requiredPeople}
+                onChange={(event) => {
+                  setRequiredPeople(event.target.value);
+                  clearLocal("requiredPeople");
+                }}
+                aria-invalid={Boolean(fieldErrors("requiredPeople"))}
+                disabled={pending}
+                required
+              />
+              <FieldErrors messages={fieldErrors("requiredPeople")} />
+            </label>
+          )}
+
+          <label className="field field-wide">
+            Mô tả công việc
+            <textarea
+              name="description"
+              rows={4}
+              maxLength={10000}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Mô tả kết quả đầu ra cần đạt để người phê duyệt (A) nghiệm thu."
+              disabled={pending}
+            />
+            <span className="field-hint">Tối đa 10.000 ký tự.</span>
+          </label>
+        </div>
+      </div>
+
+      <div className="divider" />
+
+      <div className="task-form-section">
+        <div className="task-form-section-heading">
+          <span className="step-number">2</span>
+          <div>
+            <h2>Yêu cầu chuyên môn</h2>
+            <p>Role và skill chỉ để tham khảo mức phù hợp, không cấp quyền hệ thống.</p>
+          </div>
+        </div>
+
+        <div className="task-checkbox-columns">
+          <fieldset className="task-checkbox-group">
+            <legend>Role yêu cầu</legend>
+            {options.roles.length === 0 ? (
+              <p className="helper-note">Workspace chưa có role nào.</p>
+            ) : (
+              <div className="task-checkbox-grid">
+                {options.roles.map((role) => (
+                  <label className="task-checkbox-item" key={role.id}>
+                    <input
+                      type="checkbox"
+                      name="requiredRoleIds"
+                      value={role.id}
+                      checked={roleIds.includes(role.id)}
+                      onChange={() => toggle(roleIds, setRoleIds, role.id)}
+                      disabled={pending}
+                    />
+                    <span>{role.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <FieldErrors messages={fieldErrors("requiredRoleIds")} />
+          </fieldset>
+
+          <fieldset className="task-checkbox-group">
+            <legend>Skill yêu cầu</legend>
+            {options.skills.length === 0 ? (
+              <p className="helper-note">Workspace chưa có skill nào.</p>
+            ) : (
+              <div className="task-checkbox-grid">
+                {options.skills.map((skill) => (
+                  <label className="task-checkbox-item" key={skill.id}>
+                    <input
+                      type="checkbox"
+                      name="requiredSkillIds"
+                      value={skill.id}
+                      checked={skillIds.includes(skill.id)}
+                      onChange={() => toggle(skillIds, setSkillIds, skill.id)}
+                      disabled={pending}
+                    />
+                    <span>{skill.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <FieldErrors messages={fieldErrors("requiredSkillIds")} />
+          </fieldset>
+        </div>
+      </div>
+
+      {task ? (
+        <>
+          <input type="hidden" name="expectedVersion" value={task.version} />
+          {(() => {
+            const typeChanged = deadlineType !== initialDeadlineType;
+            const timeChanged = deadlineIso !== initialDeadlineIso;
+            const needsReason =
+              typeChanged || (timeChanged && (initialDeadlineType === "FIXED" || deadlineType === "FIXED"));
+            if (!needsReason && !reason && !fieldErrors("reason")) return null;
+            const hintParts: string[] = [];
+            if (typeChanged) {
+              hintParts.push(
+                `Đang đổi loại hạn từ ${deadlineTypeLabel(initialDeadlineType as TaskDeadlineType)} sang ${deadlineTypeLabel(deadlineType)}.`,
+              );
+            }
+            if (timeChanged && !typeChanged) {
+              hintParts.push(`Đang đổi thời điểm hạn ${deadlineTypeLabel(deadlineType)}.`);
+            }
+            if (!needsReason) {
+              hintParts.push("Không cần lý do vì không có thay đổi yêu cầu giải trình.");
+            }
+            return (
+              <>
+                <div className="divider" />
+                <div className="task-form-section">
+                  <div className="task-form-section-heading">
+                    <span className="step-number">3</span>
+                    <div>
+                      <h2>Lý do điều chỉnh thời hạn</h2>
+                      <p>
+                        Bắt buộc khi đổi loại hạn (Linh hoạt ↔ Cố định) hoặc đổi thời điểm của hạn Cố định.
+                        Không cần nhập nếu chỉ đổi thời điểm hạn Linh hoạt hoặc không đổi hạn.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="field">
+                    Lý do điều chỉnh{needsReason ? " (bắt buộc)" : " (không bắt buộc lần này)"}
+                    <textarea
+                      name="reason"
+                      rows={3}
+                      maxLength={2000}
+                      value={reason}
+                      onChange={(event) => {
+                        setReason(event.target.value);
+                        clearLocal("reason");
+                      }}
+                      placeholder="Ghi rõ lý do điều chỉnh hạn hoàn thành hoặc loại hạn."
+                      disabled={pending}
+                    />
+                    <FieldErrors messages={fieldErrors("reason")} />
+                    <span className="field-hint">
+                      {hintParts.join(" ") || "Chưa có thay đổi hạn nào cần giải trình."}
+                    </span>
+                  </label>
+                </div>
+              </>
+            );
+          })()}
+        </>
+      ) : null}
+
+      <div className="task-form-footer">
+        <div className="task-form-footer-note">
+          {pending ? (
+            <>
+              <Loader2 size={15} className="task-spin" />
+              <span>Đang lưu công việc…</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 size={15} />
+              <span>Kiểm tra kỹ thông tin trước khi lưu.</span>
+            </>
+          )}
+        </div>
+        <div className="button-row">
+          <Link className="button button-secondary" href={cancelHref}>
+            <ArrowLeft size={15} />
+            <span>Hủy</span>
+          </Link>
+          <button className="button button-primary" type="submit" disabled={pending}>
+            {pending ? <Loader2 size={15} className="task-spin" /> : isEdit ? <Save size={15} /> : <Plus size={15} />}
+            <span>{isEdit ? "Lưu thay đổi" : "Tạo công việc"}</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}

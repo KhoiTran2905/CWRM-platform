@@ -6,7 +6,8 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --experimental-transform-types --import ./scripts/register-ts.mjs --test src/lib/task/task.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.77.0",

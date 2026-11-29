@@ -28,7 +28,7 @@ function apiBaseUrl(): string {
 
 export async function backendRequest<T>(
   path: string,
-  options: { method?: "GET" | "POST" | "PATCH"; body?: unknown; token?: string } = {},
+  options: { method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"; body?: unknown; token?: string } = {},
 ): Promise<T> {
   let response: Response;
   try {
@@ -100,4 +100,29 @@ export async function requireWorkspace(): Promise<Workspace> {
   const workspace = await getSelectedWorkspace();
   if (!workspace) redirect("/workspaces");
   return workspace;
+}
+
+export const getWorkspaceRole = cache(
+  async (workspaceId: string): Promise<"MANAGER" | "MEMBER" | null> => {
+    const token = await accessToken();
+    const account = await getAccount();
+    if (!token || !account) return null;
+    try {
+      const membership = await backendRequest<{ role?: string; status?: string }>(
+        `/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(account.id)}`,
+        { token },
+      );
+      if (membership?.status !== "ACTIVE") return null;
+      if (membership.role === "MANAGER" || membership.role === "MEMBER") {
+        return membership.role;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  },
+);
+
+export async function isWorkspaceManager(workspaceId: string): Promise<boolean> {
+  return (await getWorkspaceRole(workspaceId)) === "MANAGER";
 }
