@@ -115,6 +115,11 @@ function InvitationsContent() {
 
   const pending = data.myInvitations.filter((invitation) => invitation.status === "PENDING");
   const processed = data.myInvitations.filter((invitation) => invitation.status !== "PENDING");
+  const recipientNames = new Map(
+    (data.workspaceMembers ?? [])
+      .filter((member) => Boolean(member.displayName))
+      .map((member) => [member.userId, member.displayName as string] as const),
+  );
 
   async function respond(invitation: WorkspaceInvitation, action: "accept" | "decline") {
     setBusy({ id: invitation.id, action });
@@ -202,21 +207,27 @@ function InvitationsContent() {
 
   return (
     <div className="team-page-stack">
+      <div className="team-metric-scope">
+        <p className="eyebrow">LỜI MỜI GỬI TỚI BẠN</p>
+        <p className="helper-note">
+          Ba bộ đếm dưới đây chỉ tính lời mời gửi tới tài khoản đang đăng nhập, không phải lời mời bạn đã gửi với tư cách Manager.
+        </p>
+      </div>
       <div className="team-metric-grid">
         <div className="metric-card">
-          <span>Đang chờ phản hồi</span>
+          <span>Lời mời chờ bạn phản hồi</span>
           <strong>{pending.length}</strong>
-          <small>Chỉ lời mời PENDING mới có hành động</small>
+          <small>Lời mời gửi tới bạn đang chờ xử lý</small>
         </div>
         <div className="metric-card">
-          <span>Đã chấp nhận</span>
+          <span>Lời mời bạn đã chấp nhận</span>
           <strong>{data.myInvitations.filter((entry) => entry.status === "ACCEPTED").length}</strong>
-          <small>Lời mời đã xử lý</small>
+          <small>Lời mời gửi tới bạn đã xử lý</small>
         </div>
         <div className="metric-card">
-          <span>Đã từ chối</span>
+          <span>Lời mời bạn đã từ chối</span>
           <strong>{data.myInvitations.filter((entry) => entry.status === "DECLINED").length}</strong>
-          <small>Lời mời đã xử lý</small>
+          <small>Lời mời gửi tới bạn đã xử lý</small>
         </div>
       </div>
 
@@ -231,7 +242,7 @@ function InvitationsContent() {
         <div className="section-header">
           <div>
             <p className="eyebrow">CẦN PHẢN HỒI</p>
-            <h2 id="pending-invitations-heading">Lời mời đang chờ ({pending.length})</h2>
+            <h2 id="pending-invitations-heading">Lời mời đang chờ bạn phản hồi ({pending.length})</h2>
           </div>
           <TeamPill tone={pending.length > 0 ? "warning" : "neutral"}>
             {pending.length > 0 ? "Có lời mời cần xử lý" : "Không có lời mời"}
@@ -263,7 +274,7 @@ function InvitationsContent() {
           <div className="section-header">
             <div>
               <p className="eyebrow">ĐÃ XỬ LÝ</p>
-              <h2 id="processed-invitations-heading">Lời mời đã phản hồi ({processed.length})</h2>
+              <h2 id="processed-invitations-heading">Lời mời bạn đã phản hồi ({processed.length})</h2>
             </div>
           </div>
           <div className="team-invitation-list">
@@ -279,7 +290,7 @@ function InvitationsContent() {
           <div className="section-header">
             <div>
               <p className="eyebrow">MANAGER / LỜI MỜI ĐÃ GỬI</p>
-              <h2 id="sent-invitations-heading">Lời mời trong workspace ({data.workspaceInvitations.length})</h2>
+              <h2 id="sent-invitations-heading">Lời mời đã gửi trong workspace ({data.workspaceInvitations.length})</h2>
             </div>
             <TeamPill tone="violet">Manager</TeamPill>
           </div>
@@ -314,7 +325,12 @@ function InvitationsContent() {
           ) : (
             <div className="team-invitation-list">
               {data.workspaceInvitations.map((invitation) => (
-                <InvitationCard key={invitation.id} invitation={invitation} mode="sent" />
+                <InvitationCard
+                  key={invitation.id}
+                  invitation={invitation}
+                  mode="sent"
+                  recipientName={recipientNames.get(invitation.invitedUserId)}
+                />
               ))}
             </div>
           )}

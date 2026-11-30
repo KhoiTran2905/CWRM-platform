@@ -283,6 +283,7 @@ export async function updateTaskAction(
 
   revalidatePath("/tasks");
   revalidatePath(`/tasks/${task.id}`);
+  revalidatePath(`/tasks/${task.id}/edit`);
   redirect(`/tasks/${task.id}`);
 }
 
@@ -318,6 +319,7 @@ export async function updateRequiredPeopleAction(
 
   revalidatePath("/tasks");
   revalidatePath(`/tasks/${taskId}`);
+  revalidatePath(`/tasks/${taskId}/edit`);
   return {
     status: "success",
     message: "Đã cập nhật số người cần cho công việc.",

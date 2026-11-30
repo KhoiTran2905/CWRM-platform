@@ -20,9 +20,13 @@ import {
   assignmentModeLabel,
   deadlineTypeLabel,
   formatDateTimeUtc,
-  toDateTimeLocalUtc,
   toIsoFromDateTimeLocal,
 } from "@/components/task/task-format";
+import {
+  createTaskFormInitialValues,
+  taskFormSyncKey,
+  unlistedSelectedIds,
+} from "@/components/task/task-form-state";
 import type {
   Task,
   TaskAssignmentMode,
@@ -63,50 +67,46 @@ function FieldErrors({ messages }: { messages?: string[] }) {
   );
 }
 
-export function TaskForm({
-  mode,
-  options,
-  task,
-  cancelHref,
-}: {
+type TaskFormProps = {
   mode: "create" | "edit";
   options: TaskFormOptions;
   task?: Task;
   cancelHref: string;
-}) {
-  const isEdit = mode === "edit" && task;
-  const initialTeamId = task?.teamId ?? options.teams[0]?.id ?? "";
-  const initialAccountable =
-    task?.accountableUserId ??
-    options.accountableUsers.find((item) => item.teamId === initialTeamId)?.userId ??
-    "";
+};
 
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [description, setDescription] = useState(task?.description ?? "");
-  const [teamId, setTeamId] = useState(initialTeamId);
-  const [accountableUserId, setAccountableUserId] = useState(initialAccountable);
-  const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? "MEDIUM");
-  const [deadlineType, setDeadlineType] = useState<TaskDeadlineType>(
-    task?.deadlineType ?? "FLEXIBLE",
-  );
+/**
+ * Vỏ ngoài chỉ chịu trách nhiệm gắn `key` theo id + version của Task. Khi dữ
+ * liệu Task đổi phiên bản (sau khi lưu, hoặc bị người khác cập nhật), phần thân
+ * form được mount lại từ đầu nên toàn bộ useState lấy đúng snapshot mới nhất.
+ * Cùng một version thì key không đổi, nhờ đó bản nhập đang dở không bị xóa khi
+ * form chỉ rerender bình thường.
+ */
+export function TaskForm(props: TaskFormProps) {
+  return <TaskFormFields key={taskFormSyncKey(props.task)} {...props} />;
+}
+
+function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
+  const isEdit = mode === "edit" && task;
+  const initial = createTaskFormInitialValues(task, options);
+
+  const [title, setTitle] = useState(initial.title);
+  const [description, setDescription] = useState(initial.description);
+  const [teamId, setTeamId] = useState(initial.teamId);
+  const [accountableUserId, setAccountableUserId] = useState(initial.accountableUserId);
+  const [priority, setPriority] = useState<TaskPriority>(initial.priority);
+  const [deadlineType, setDeadlineType] = useState<TaskDeadlineType>(initial.deadlineType);
   const [assignmentMode, setAssignmentMode] = useState<TaskAssignmentMode>(
-    task?.assignmentMode ?? "DIRECT",
+    initial.assignmentMode,
   );
-  const [deadlineLocal, setDeadlineLocal] = useState(toDateTimeLocalUtc(task?.deadlineAt));
-  const initialDeadlineLocal = toDateTimeLocalUtc(task?.deadlineAt);
-  const initialDeadlineIso = task?.deadlineAt ?? "";
-  const [deadlineIso, setDeadlineIso] = useState(initialDeadlineIso);
-  const [effort, setEffort] = useState(
-    task?.effortEstimateHours === null || task?.effortEstimateHours === undefined
-      ? ""
-      : String(task.effortEstimateHours),
-  );
-  const [requiredPeople, setRequiredPeople] = useState(
-    String(task?.requiredPeople ?? 1),
-  );
-  const [roleIds, setRoleIds] = useState<string[]>(task?.requiredRoleIds ?? []);
-  const [skillIds, setSkillIds] = useState<string[]>(task?.requiredSkillIds ?? []);
-  const initialDeadlineType = task?.deadlineType ?? "FLEXIBLE";
+  const [deadlineLocal, setDeadlineLocal] = useState(initial.deadlineLocal);
+  const initialDeadlineLocal = initial.initialDeadlineLocal;
+  const initialDeadlineIso = initial.initialDeadlineIso;
+  const [deadlineIso, setDeadlineIso] = useState(initial.initialDeadlineIso);
+  const [effort, setEffort] = useState(initial.effort);
+  const [requiredPeople, setRequiredPeople] = useState(initial.requiredPeople);
+  const [roleIds, setRoleIds] = useState<string[]>(initial.roleIds);
+  const [skillIds, setSkillIds] = useState<string[]>(initial.skillIds);
+  const initialDeadlineType = initial.initialDeadlineType;
   const [reason, setReason] = useState("");
   const [localFields, setLocalFields] = useState<Record<string, string[]>>({});
 
@@ -528,53 +528,101 @@ export function TaskForm({
         </div>
 
         <div className="task-checkbox-columns">
-          <fieldset className="task-checkbox-group">
-            <legend>Role yêu cầu</legend>
-            {options.roles.length === 0 ? (
-              <p className="helper-note">Workspace chưa có role nào.</p>
-            ) : (
-              <div className="task-checkbox-grid">
-                {options.roles.map((role) => (
-                  <label className="task-checkbox-item" key={role.id}>
-                    <input
-                      type="checkbox"
-                      name="requiredRoleIds"
-                      value={role.id}
-                      checked={roleIds.includes(role.id)}
-                      onChange={() => toggle(roleIds, setRoleIds, role.id)}
-                      disabled={pending}
-                    />
-                    <span>{role.name}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-            <FieldErrors messages={fieldErrors("requiredRoleIds")} />
-          </fieldset>
+          {(() => {
+            const preservedRoleIds = unlistedSelectedIds(roleIds, options.roles);
+            const preservedSkillIds = unlistedSelectedIds(skillIds, options.skills);
+            return (
+              <>
+                <fieldset className="task-checkbox-group">
+                  <legend>Role yêu cầu</legend>
+                  {preservedRoleIds.map((id) => (
+                    <input key={`preserved-role-${id}`} type="hidden" name="requiredRoleIds" value={id} />
+                  ))}
+                  {options.rolesFailed ? (
+                    <p className="field-hint-error">
+                      Không thể tải danh mục Role từ hệ thống.
+                      {preservedRoleIds.length > 0
+                        ? ` Đang giữ nguyên ${preservedRoleIds.length} Role đã lưu trên công việc này.`
+                        : ""}
+                    </p>
+                  ) : options.roles.length === 0 ? (
+                    <p className="helper-note">Workspace chưa có role nào.</p>
+                  ) : (
+                    <div className="task-checkbox-grid">
+                      {options.roles.map((role) => (
+                        <label className="task-checkbox-item" key={role.id}>
+                          <input
+                            type="checkbox"
+                            name="requiredRoleIds"
+                            value={role.id}
+                            checked={roleIds.includes(role.id)}
+                            onChange={() => toggle(roleIds, setRoleIds, role.id)}
+                            disabled={pending}
+                          />
+                          <span>{role.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {!options.rolesFailed && (options.rolesTruncated || preservedRoleIds.length > 0) ? (
+                    <p className="helper-note">
+                      {options.rolesTruncated
+                        ? "Danh mục Role quá dài nên mới tải một phần."
+                        : ""}{" "}
+                      {preservedRoleIds.length > 0
+                        ? `Đang giữ nguyên ${preservedRoleIds.length} Role đã lưu ngoài danh sách hiển thị.`
+                        : ""}
+                    </p>
+                  ) : null}
+                  <FieldErrors messages={fieldErrors("requiredRoleIds")} />
+                </fieldset>
 
-          <fieldset className="task-checkbox-group">
-            <legend>Skill yêu cầu</legend>
-            {options.skills.length === 0 ? (
-              <p className="helper-note">Workspace chưa có skill nào.</p>
-            ) : (
-              <div className="task-checkbox-grid">
-                {options.skills.map((skill) => (
-                  <label className="task-checkbox-item" key={skill.id}>
-                    <input
-                      type="checkbox"
-                      name="requiredSkillIds"
-                      value={skill.id}
-                      checked={skillIds.includes(skill.id)}
-                      onChange={() => toggle(skillIds, setSkillIds, skill.id)}
-                      disabled={pending}
-                    />
-                    <span>{skill.name}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-            <FieldErrors messages={fieldErrors("requiredSkillIds")} />
-          </fieldset>
+                <fieldset className="task-checkbox-group">
+                  <legend>Skill yêu cầu</legend>
+                  {preservedSkillIds.map((id) => (
+                    <input key={`preserved-skill-${id}`} type="hidden" name="requiredSkillIds" value={id} />
+                  ))}
+                  {options.skillsFailed ? (
+                    <p className="field-hint-error">
+                      Không thể tải danh mục Skill từ hệ thống.
+                      {preservedSkillIds.length > 0
+                        ? ` Đang giữ nguyên ${preservedSkillIds.length} Skill đã lưu trên công việc này.`
+                        : ""}
+                    </p>
+                  ) : options.skills.length === 0 ? (
+                    <p className="helper-note">Workspace chưa có skill nào.</p>
+                  ) : (
+                    <div className="task-checkbox-grid">
+                      {options.skills.map((skill) => (
+                        <label className="task-checkbox-item" key={skill.id}>
+                          <input
+                            type="checkbox"
+                            name="requiredSkillIds"
+                            value={skill.id}
+                            checked={skillIds.includes(skill.id)}
+                            onChange={() => toggle(skillIds, setSkillIds, skill.id)}
+                            disabled={pending}
+                          />
+                          <span>{skill.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {!options.skillsFailed && (options.skillsTruncated || preservedSkillIds.length > 0) ? (
+                    <p className="helper-note">
+                      {options.skillsTruncated
+                        ? "Danh mục Skill quá dài nên mới tải một phần."
+                        : ""}{" "}
+                      {preservedSkillIds.length > 0
+                        ? `Đang giữ nguyên ${preservedSkillIds.length} Skill đã lưu ngoài danh sách hiển thị.`
+                        : ""}
+                    </p>
+                  ) : null}
+                  <FieldErrors messages={fieldErrors("requiredSkillIds")} />
+                </fieldset>
+              </>
+            );
+          })()}
         </div>
       </div>
 

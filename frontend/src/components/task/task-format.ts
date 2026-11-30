@@ -59,8 +59,8 @@ export function formatHours(value: number | null | undefined): string {
 }
 
 export function formatPeople(required: number, occupied?: number): string {
-  if (typeof occupied === "number") return `${occupied}/${required} người`;
-  return `${required} người`;
+  if (typeof occupied === "number") return `${occupied}/${required} vị trí`;
+  return `${required} vị trí`;
 }
 
 export function priorityLabel(value: TaskPriority): string {

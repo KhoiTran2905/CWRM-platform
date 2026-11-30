@@ -14,6 +14,11 @@ export interface TaskFormOptions {
     displayName: string;
   }>;
   failedTeamIds?: string[];
+  teamsFailed?: boolean;
+  rolesFailed?: boolean;
+  skillsFailed?: boolean;
+  rolesTruncated?: boolean;
+  skillsTruncated?: boolean;
   roles: Array<{ id: string; name: string }>;
   skills: Array<{ id: string; name: string }>;
 }

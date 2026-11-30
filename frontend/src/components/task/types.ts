@@ -199,6 +199,11 @@ export interface TaskFormOptions {
   teams: TaskFormOptionItem[];
   accountableUsers: AccountableUserOption[];
   failedTeamIds?: string[];
+  teamsFailed?: boolean;
+  rolesFailed?: boolean;
+  skillsFailed?: boolean;
+  rolesTruncated?: boolean;
+  skillsTruncated?: boolean;
   roles: TaskFormOptionItem[];
   skills: TaskFormOptionItem[];
 }

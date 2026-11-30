@@ -4,20 +4,27 @@ import { Check, X } from "lucide-react";
 import type { WorkspaceInvitation } from "@/lib/team/types";
 import { InvitationStatusBadge, formatDateTime } from "./team-ui";
 
+function shortIdentifier(value: string) {
+  return value.length > 8 ? value.slice(0, 8) : value;
+}
+
 export function InvitationCard({
   invitation,
   mode,
+  recipientName,
   busy,
   onAccept,
   onDecline,
 }: {
   invitation: WorkspaceInvitation;
   mode: "received" | "sent";
+  recipientName?: string;
   busy?: "accept" | "decline" | null;
   onAccept?: () => void;
   onDecline?: () => void;
 }) {
   const pending = invitation.status === "PENDING";
+  const recipientIdent = shortIdentifier(invitation.invitedUserId);
   return (
     <article className={`team-invitation-card ${pending ? "team-invitation-pending" : ""}`}>
       <div className="team-invitation-main">
@@ -28,9 +35,28 @@ export function InvitationCard({
           </div>
           <InvitationStatusBadge status={invitation.status} />
         </div>
-        <p className="team-invitation-meta">
-          Gửi lúc {formatDateTime(invitation.createdAt)}
-        </p>
+        {mode === "sent" ? (
+          <p className="team-invitation-meta team-invitation-recipient">
+            {recipientName ? (
+              <>
+                Người nhận: <strong>{recipientName}</strong>{" "}
+                <span className="team-invitation-recipient-id">
+                  (mã <code>{recipientIdent}</code>)
+                </span>
+              </>
+            ) : (
+              <>
+                Mã người nhận: <code>{recipientIdent}</code>
+              </>
+            )}
+            <span aria-hidden="true"> · </span>
+            Gửi lúc {formatDateTime(invitation.createdAt)}
+          </p>
+        ) : (
+          <p className="team-invitation-meta">
+            Gửi lúc {formatDateTime(invitation.createdAt)}
+          </p>
+        )}
       </div>
       {mode === "received" && pending && (
         <div className="team-invitation-actions">

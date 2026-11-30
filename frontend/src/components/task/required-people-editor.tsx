@@ -34,7 +34,10 @@ export function RequiredPeopleEditor({
           </h3>
           <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--text-2)" }}>
             Hiện tại cần <strong>{initialPeople}</strong> người
-            {typeof occupiedSlots === "number" ? ` (đã có ${occupiedSlots} người nhận)` : ""}. Quản lý có thể điều chỉnh số lượng vị trí.
+            {typeof occupiedSlots === "number"
+              ? ` (${occupiedSlots} vị trí đã sử dụng hoặc đang giữ chỗ)`
+              : ""}
+            . Quản lý có thể điều chỉnh số lượng vị trí.
           </p>
         </div>
       </div>

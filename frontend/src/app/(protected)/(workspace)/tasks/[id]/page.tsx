@@ -488,7 +488,10 @@ export default async function TaskDetailPage({
                     <h3>Số lượng nhân sự cần thực hiện</h3>
                     <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--text-2)" }}>
                       Hiện tại cần <strong>{task.requiredPeople}</strong> người
-                      {typeof task.occupiedSlots === "number" ? ` (đã có ${task.occupiedSlots} người nhận)` : ""}.
+                      {typeof task.occupiedSlots === "number"
+                        ? ` (${task.occupiedSlots} vị trí đã sử dụng hoặc đang giữ chỗ)`
+                        : ""}
+                      .
                     </p>
                   </div>
                 )}
