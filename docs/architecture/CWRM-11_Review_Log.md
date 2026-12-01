@@ -486,3 +486,30 @@ Trước bản này, mô tả `updateWorkspaceMembership` chưa nhắc guard R. 
 #### Minh chứng
 
 Xem bình luận bàn giao trên CWRM-33 (SHA cuối, danh sách file, delta so với `6fa3ab8`, kết quả `redocly lint`).
+
+## Revision 0.3.5-draft — Task CRUD Core theo PM #10233 (01/12/2026)
+
+**Trạng thái:** Review Candidate, chưa phát hành. Theo C33-05.4 (CWRM-33 #10245), các bổ sung contract Task CRUD theo 37 quy tắc ở CWRM-34 #10233 được quản lý ở revision `0.3.5-draft`, tách khỏi `0.3.4-draft` đã được nghiệm thu. Nhánh `feature/CWRM-34-contract-0.3.5-draft` tách từ PR #10 (`178ca52`) nên giữ một contract duy nhất: merge sau PR #10. Theo #10233, revision này phải được Hiệp/Ban review và PM phê duyệt phát hành trước khi nghiệm thu WP-015A.
+
+**Phạm vi:** chỉ sửa mô tả và giới hạn của `listTasks`, `createTask`, `getTask`, `updateTask`, `updateTaskRequiredPeople` và các schema `TaskCreateRequest`, `TaskPatchRequest`, `RequiredPeoplePatchRequest`. Không thêm path, response, mã lỗi, trường hay `x-permission`. ERD và Architecture không đổi: không quy tắc nào thêm cột, bảng hay ràng buộc.
+
+### Truy vết 37 quy tắc
+
+| Nhóm | Quy tắc PM | Chỗ ghi trong contract | Build PR #13 |
+|---|---|---|---|
+| C34-01 (4) | `deadlineAt >= deadlineAfter`, `deadlineAt < deadlineBefore`, dùng riêng hoặc cùng nhau, so sánh thời điểm sau chuẩn hóa múi giờ | Mô tả `listTasks`; `description` của hai tham số query | Đã đúng ở `05fe230` |
+| C34-02 (4) | `deadlineAt` tăng dần, cùng hạn theo `id`; ACL và filter trước, rồi sắp và phân trang; không ưu tiên risk/priority/status | Mô tả `listTasks` | Đã đúng ở `05fe230` |
+| C34-03 (5 + 401/201) | `teamId` không tồn tại hoặc ngoài phạm vi trả cùng 400 `fields.teamId`; thấy team mà không có quyền trả 403; kiểm Manager ở workspace chứa team; 404 vẫn giữ cho truy cập trực tiếp | Mô tả `createTask` | Đã đúng ở `05fe230` |
+| C34-04 (6) | Milestone sai 400, khác team 422; Role/Skill sai 400; từ chối toàn bộ; Role/Skill không chặn Apply; ca Milestone API chờ WP-015B | Mô tả `createTask`, `updateTask` | Đã đúng ở `05fe230`. C34-04.6 Pending theo WP-015B. |
+| C34-05 (6) | Reason khi đổi loại deadline cả hai chiều hoặc đổi thời điểm deadline FIXED; reason không trắng; version trước no-op; tăng version đúng 1 cùng audit; no-op không audit; DONE không sửa | Mô tả `updateTask`, `updateTaskRequiredPeople`; `TaskPatchRequest.reason` thêm `minLength: 1` | **Sửa ở `6ab05f8`:** trước đây FLEXIBLE → FIXED không cần reason (Ban FAIL ở CWRM-34 #10239). Các quy tắc còn lại đã đúng. |
+| C34-06 (6) | effort 0–999999.99, 2 chữ số thập phân; requiredPeople 1–2147483647; vượt miền 400, không làm tròn; null khác 0; `deadlineAt` có múi giờ, lưu UTC; không giảm dưới `occupiedSlots`; giới hạn kỹ thuật, không phải nghiệp vụ | `maximum` và `description` của `effortEstimateHours`, `requiredPeople`, `deadlineAt`; mô tả `updateTaskRequiredPeople` | Đã đúng ở `05fe230`. C34-06.5 Pending theo module assignment. |
+| C34-07 (6) | Member chỉ thấy team ACTIVE; `teamId` ngoài phạm vi trả 200 rỗng; không lộ thông tin ngoài quyền; ngoài workspace 404; task ngoài quyền 404; không dùng 200 rỗng che filter chưa hỗ trợ | Mô tả `listTasks`, `getTask` | Đã đúng ở `05fe230` |
+
+### Điểm lệch còn lại giữa build và contract
+
+- Build giới hạn `description` của task tối đa 10000 ký tự; contract không ghi giới hạn này và 37 quy tắc không nói tới. Không sửa một bên cho khớp; nêu để PM quyết khi review revision này (giữ giới hạn kỹ thuật và ghi vào contract, hoặc bỏ khỏi build).
+
+### Minh chứng
+
+- `redocly lint` 2.84.0 (recommended): hợp lệ, 3 cảnh báo, giống baseline.
+- Build đối chiếu: PR #13 `6ab05f8`. lint, typecheck, build đạt; unit 41/41, e2e 4/4, `test:int` 56/56 với PostgreSQL 17. Ca mới cho C34-05.1/05.2 chạy trên mã `05fe230` trả 200 thay vì 400 (tái hiện FAIL của Ban), chạy trên `6ab05f8` đạt.

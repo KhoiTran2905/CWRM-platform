@@ -1,9 +1,11 @@
 openapi: 3.0.3
 info:
   title: CWRM API
-  version: 0.3.4-draft
+  version: 0.3.5-draft
   description: |
-    Trạng thái phiên bản: 0.3.4-draft được PM nghiệm thu nội dung ngày 30/11/2026 (CWRM-33 #10245, C33-05.1) trong phạm vi P-01–P-03 và C33-01–C33-04; trở thành baseline khi PR #10 được merge vào main theo quyết định merge riêng của PM (C33-05.3). Nghiệm thu contract không phải nghiệm thu implementation. Guard R khi gỡ hoặc vô hiệu hóa membership còn Pending theo WP-024A/B và WP-026. Các bổ sung contract Task CRUD theo CWRM-34 #10233 thuộc revision 0.3.5-draft, không nằm trong bản này (C33-05.4).
+    Trạng thái phiên bản 0.3.5-draft: revision Task CRUD Core theo 37 quy tắc C34-01–C34-07 (PM duyệt hướng hoàn thiện ở CWRM-34 #10233, 28/11/2026; C33-05.4). Chỉ sửa mô tả và giới hạn của listTasks, createTask, getTask, updateTask, updateTaskRequiredPeople cùng các schema request của chúng; không thêm path, mã lỗi hay trường. Review Candidate, chưa phát hành; chờ Hiệp/Ban review và PM phê duyệt phát hành trước khi nghiệm thu WP-015A. Xây trên 0.3.4-draft dưới đây.
+
+    Trạng thái phiên bản 0.3.4-draft: được PM nghiệm thu nội dung ngày 30/11/2026 (CWRM-33 #10245, C33-05.1) trong phạm vi P-01–P-03 và C33-01–C33-04; trở thành baseline khi PR #10 được merge vào main theo quyết định merge riêng của PM (C33-05.3). Nghiệm thu contract không phải nghiệm thu implementation. Guard R khi gỡ hoặc vô hiệu hóa membership còn Pending theo WP-024A/B và WP-026. Các bổ sung contract Task CRUD theo CWRM-34 #10233 thuộc revision 0.3.5-draft, không nằm trong bản này (C33-05.4).
 
     REST contract CWRM MVP theo Scope v0.2 Final (14/11/2026) kèm Clarification FINAL-01..08 (PM duyệt 15/11/2026), thay cho Scope v0.1. Enum dùng UPPER_SNAKE_CASE; API dùng camelCase; DB dùng snake_case. Scope gồm S01–S12 và rule R01–R13. Rule Set v0.2 dùng ruleVersion 2.0.0; snapshot cũ giữ ruleVersion cũ.
     Manager và Member là hai quyền hệ thống. Main Role theo Team, Task Role theo Assignment, Skill do Member khai; các nhãn chuyên môn không cấp quyền. Task status, Assignment status, Request status, confirmation milestone và coverage là các trạng thái riêng. Mọi timestamp là UTC ISO-8601; ghi có expectedVersion; list dùng page/pageSize. Phong bì lỗi thống nhất { error: { code, message, details } }.
@@ -802,6 +804,7 @@ paths:
       description: |
         Quyền WORKSPACE_MEMBER; MANAGER xem mọi team trong workspace, MEMBER chỉ thấy task của team mình thuộc. Lọc theo teamId, status, priority, riskLevel, assignmentMode, openWorkState, accountableUserId, responsibleUserId, deadlineBefore và deadlineAfter. Danh sách Open Work lọc assignmentMode=OPEN_WORK cùng openWorkState=OPEN hoặc TEMPORARILY_FULL; hàng chờ review của A dùng status=REVIEW cùng accountableUserId.
         Quy tắc P-02 của 0.3.4-draft (EST-03; PM duyệt thiết kế ở CWRM-33 #10203, nghiệm thu contract ở #10245), áp dụng khi module nguồn chưa triển khai: riskLevel cần risk snapshot, responsibleUserId cần assignment ACCEPTED còn hiệu lực, openWorkState cần trạng thái Open Work. Khi query có bất kỳ bộ lọc nào trong số này mà module nguồn chưa có, trả 422 FILTER_NOT_AVAILABLE, kể cả khi đi cùng bộ lọc đã hỗ trợ; details.unsupportedFilters liệt kê đúng các bộ lọc đó, sắp theo tên. Server không bỏ qua bộ lọc, không trả 200 với items rỗng để che việc chưa hỗ trợ và không gán giá trị mặc định. Kiểm quyền workspace chạy trước: người không có membership ACTIVE vẫn nhận 404. Query chỉ gồm bộ lọc đã hỗ trợ mà không khớp task nào thì trả 200 với items rỗng. Khi module nguồn sẵn sàng, bộ lọc tương ứng chạy trên dữ liệu thật và không còn trả mã này.
+        Quy tắc 0.3.5-draft (CWRM-34 #10233). C34-01: deadlineAfter lấy deadlineAt >= deadlineAfter, deadlineBefore lấy deadlineAt < deadlineBefore; dùng riêng hoặc cùng nhau; so sánh thời điểm sau khi chuẩn hóa múi giờ, không so chuỗi. C34-02: thứ tự mặc định deadlineAt tăng dần, cùng deadline thì id tăng dần; lọc theo quyền và bộ lọc trước, rồi mới sắp và phân trang; không tự ưu tiên risk, priority hay status. C34-07: Member chỉ thấy task của team mình là thành viên ACTIVE; teamId của team ngoài phạm vi hoặc không tồn tại trả 200 với TaskPage rỗng khi các điều kiện khác hợp lệ, không lộ tên team hay tổng số task ngoài quyền; caller không có membership ACTIVE trong workspace nhận 404; bộ lọc chưa hỗ trợ vẫn trả 422 theo P-02, không dùng 200 rỗng để che.
       x-permission: WORKSPACE_MEMBER
       parameters:
         - {$ref: '#/components/parameters/WorkspaceIdQuery'}
@@ -815,8 +818,8 @@ paths:
         - {name: openWorkState, in: query, schema: {$ref: '#/components/schemas/OpenWorkState'}}
         - {name: accountableUserId, in: query, schema: {type: string, format: uuid}}
         - {name: responsibleUserId, in: query, schema: {type: string, format: uuid}}
-        - {name: deadlineBefore, in: query, schema: {type: string, format: date-time}}
-        - {name: deadlineAfter, in: query, schema: {type: string, format: date-time}}
+        - {name: deadlineBefore, in: query, description: 'Lấy task có deadlineAt nhỏ hơn giá trị này (C34-01.2). Phải có giờ và múi giờ.', schema: {type: string, format: date-time}}
+        - {name: deadlineAfter, in: query, description: 'Lấy task có deadlineAt lớn hơn hoặc bằng giá trị này (C34-01.1). Phải có giờ và múi giờ.', schema: {type: string, format: date-time}}
       responses:
         '200': {description: Danh sách task phân trang, content: {application/json: {schema: {$ref: '#/components/schemas/TaskPage'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -830,7 +833,9 @@ paths:
       operationId: createTask
       tags: [Task]
       summary: Tạo task
-      description: 'Quyền WORKSPACE_MANAGER; task thuộc đúng một team, có đúng một A Manager thuộc team. Nếu có milestoneId, milestone phải thuộc cùng team; lệch trả 422 MILESTONE_TEAM_MISMATCH. Task bắt đầu TO_DO với progress 0.'
+      description: |
+        Quyền WORKSPACE_MANAGER tại workspace chứa team được chọn; task thuộc đúng một team, có đúng một A là Manager ACTIVE của workspace và thành viên ACTIVE của team, sai trả 422 ACCOUNTABLE_NOT_MANAGER. Task bắt đầu TO_DO với progress 0 và version 1; chưa có R.
+        Quy tắc 0.3.5-draft (CWRM-34 #10233). C34-03: workspace lấy từ teamId trong body. teamId không tồn tại hoặc ngoài phạm vi caller được thấy trả cùng một lỗi 400 VALIDATION_ERROR với details.fields.teamId, không lộ team có tồn tại hay không; caller thấy team nhưng không phải Manager của workspace chứa team trả 403 FORBIDDEN; quyền không suy từ workspace khác. Quy tắc 400 chỉ áp dụng cho tham chiếu teamId trong body; endpoint truy cập tài nguyên trực tiếp vẫn trả 404 theo C33-02.1. Chưa xác thực trả 401, tạo hợp lệ trả 201. C34-04: milestone không tồn tại hoặc ngoài workspace trả 400 (details.fields.milestoneId); cùng workspace nhưng khác team trả 422 MILESTONE_TEAM_MISMATCH; Role/Skill không tồn tại hoặc ngoài workspace trả 400 kèm details.unknownRoleIds/unknownSkillIds. Tham chiếu sai thì từ chối cả request, không ghi một phần. Role/Skill của task chỉ dùng để đánh giá mức phù hợp, không chặn Member apply Open Work.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TaskCreateRequest'}}}}
       responses:
@@ -848,7 +853,7 @@ paths:
       operationId: getTask
       tags: [Task]
       summary: Xem task
-      description: Quyền TASK_ACCESS; Manager trong workspace hoặc thành viên team task.
+      description: Quyền TASK_ACCESS; Manager trong workspace hoặc thành viên ACTIVE của team task. Task ngoài phạm vi caller được thấy trả 404 như task không tồn tại (C34-07.5).
       x-permission: TASK_ACCESS
       responses:
         '200': {description: Task, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}
@@ -861,7 +866,9 @@ paths:
       operationId: updateTask
       tags: [Task]
       summary: Sửa ngữ cảnh task
-      description: 'Quyền WORKSPACE_MANAGER; không nhận status, accountableUserId hoặc openWork; task DONE không sửa. Nếu milestoneId được gán, milestone phải thuộc cùng team với task; lệch trả 422 MILESTONE_TEAM_MISMATCH. Gửi expectedVersion; sửa deadline FIXED cần reason. Chuyển A và mở/đóng Open Work qua action endpoint riêng.'
+      description: |
+        Quyền WORKSPACE_MANAGER; Member ngoài team nhận 404, Member trong team nhận 403. Không nhận status, accountableUserId hoặc openWork (400). Chuyển A và mở/đóng Open Work qua action endpoint riêng.
+        Quy tắc 0.3.5-draft (CWRM-34 #10233). Thứ tự kiểm: tham chiếu trong body (C34-04, như createTask; milestone khác team trả 422 MILESTONE_TEAM_MISMATCH), expectedVersion (version cũ trả 409 VERSION_CONFLICT kể cả khi payload giống hiện tại, C34-05.3), trạng thái (task DONE trả 422 INVALID_STATE_TRANSITION, C34-05.6), reason, rồi mới xét no-op. C34-05.1: reason bắt buộc khi đổi deadlineType theo cả hai chiều FIXED → FLEXIBLE và FLEXIBLE → FIXED, hoặc khi đổi deadlineAt của task đang FIXED; không bắt buộc khi chỉ đổi deadlineAt của task FLEXIBLE mà giữ loại, chỉ sửa trường khác, hoặc deadline không đổi thật; thiếu trả 400 với details.fields.reason. C34-05.2: reason rỗng hoặc chỉ có khoảng trắng trả 400. C34-05.4: thay đổi thật tăng version đúng 1 và ghi audit (kèm reason nếu có) trong cùng transaction. C34-05.5: no-op trả 200, giữ version, không ghi audit.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TaskPatchRequest'}}}}
       responses:
@@ -881,7 +888,7 @@ paths:
       operationId: updateTaskRequiredPeople
       tags: [Task]
       summary: Đổi số người cần cho task
-      description: Quyền WORKSPACE_MANAGER; task chưa DONE, expectedVersion bắt buộc, không giảm dưới chỗ Accepted/Direct Pending đang giữ.
+      description: Quyền WORKSPACE_MANAGER; task chưa DONE (422 INVALID_STATE_TRANSITION), expectedVersion bắt buộc (version cũ trả 409 trước khi xét no-op), không giảm dưới occupiedSlots là chỗ Accepted và Direct Pending đang giữ (C34-06.5; kiểm chứng khi module assignment có dữ liệu). requiredPeople là số nguyên từ 1 đến 2147483647 (C34-06.1). Gửi đúng giá trị đang có là no-op, giữ version, không ghi audit.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RequiredPeoplePatchRequest'}}}}
       responses:
@@ -2938,10 +2945,10 @@ components:
         accountableUserId: {type: string, format: uuid}
         milestoneId: {type: string, format: uuid, description: 'Nếu có, milestone phải thuộc cùng team với teamId của task; lệch trả 422 MILESTONE_TEAM_MISMATCH.'}
         priority: {$ref: '#/components/schemas/Priority'}
-        deadlineAt: {type: string, format: date-time}
+        deadlineAt: {type: string, format: date-time, description: 'Phải có ngày, giờ và múi giờ; lưu theo UTC (C34-06.4).'}
         deadlineType: {type: string, enum: [FIXED, FLEXIBLE]}
-        effortEstimateHours: {type: number, minimum: 0, nullable: true}
-        requiredPeople: {type: integer, minimum: 1}
+        effortEstimateHours: {type: number, minimum: 0, maximum: 999999.99, nullable: true, description: 'Tối đa 2 chữ số thập phân, vượt miền trả 400, không làm tròn (C34-06.1, C34-06.2). Giới hạn trên là giới hạn kỹ thuật của DECIMAL(8,2), không phải mức nghiệp vụ (C34-06.6). null là chưa khai báo, khác 0 (C34-06.3).'}
+        requiredPeople: {type: integer, minimum: 1, maximum: 2147483647, description: 'Giới hạn trên là giới hạn kỹ thuật của cột INTEGER (C34-06.1, C34-06.6).'}
         assignmentMode: {type: string, enum: [DIRECT, OPEN_WORK]}
         requiredRoleIds: {type: array, uniqueItems: true, items: {type: string, format: uuid}}
         requiredSkillIds: {type: array, uniqueItems: true, items: {type: string, format: uuid}}
@@ -2954,17 +2961,17 @@ components:
         description: {type: string, nullable: true}
         milestoneId: {type: string, format: uuid, nullable: true, description: 'Nếu được gán, milestone phải thuộc cùng team với task; lệch trả 422 MILESTONE_TEAM_MISMATCH.'}
         priority: {$ref: '#/components/schemas/Priority'}
-        deadlineAt: {type: string, format: date-time}
+        deadlineAt: {type: string, format: date-time, description: 'Phải có ngày, giờ và múi giờ; lưu theo UTC (C34-06.4).'}
         deadlineType: {type: string, enum: [FIXED, FLEXIBLE]}
-        effortEstimateHours: {type: number, minimum: 0, nullable: true}
+        effortEstimateHours: {type: number, minimum: 0, maximum: 999999.99, nullable: true, description: 'Tối đa 2 chữ số thập phân, vượt miền trả 400, không làm tròn (C34-06.1, C34-06.2). Giới hạn trên là giới hạn kỹ thuật của DECIMAL(8,2), không phải mức nghiệp vụ (C34-06.6). null là chưa khai báo, khác 0 (C34-06.3).'}
         requiredRoleIds: {type: array, uniqueItems: true, items: {type: string, format: uuid}, description: 'Yêu cầu Role chỉ để tham khảo mức phù hợp; không chặn Apply Open Work.'}
         requiredSkillIds: {type: array, uniqueItems: true, items: {type: string, format: uuid}, description: 'Yêu cầu Skill chỉ để tham khảo mức phù hợp; không chặn Apply Open Work.'}
-        reason: {type: string, description: Bắt buộc khi đổi deadline FIXED.}
+        reason: {type: string, minLength: 1, description: 'Bắt buộc khi đổi deadlineType theo cả hai chiều hoặc đổi deadlineAt của task đang FIXED (C34-05.1). Không nhận chuỗi rỗng hay chỉ có khoảng trắng (C34-05.2).'}
     RequiredPeoplePatchRequest:
       type: object
       required: [requiredPeople, expectedVersion]
       properties:
-        requiredPeople: {type: integer, minimum: 1}
+        requiredPeople: {type: integer, minimum: 1, maximum: 2147483647, description: 'Giới hạn trên là giới hạn kỹ thuật của cột INTEGER (C34-06.1, C34-06.6).'}
         expectedVersion: {type: integer, minimum: 1}
     VersionActionRequest:
       type: object
