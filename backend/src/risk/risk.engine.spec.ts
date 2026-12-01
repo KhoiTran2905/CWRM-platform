@@ -251,6 +251,74 @@ describe('R09 cumulative horizons', () => {
     expect(a.triggeredRules.includes('R09')).toBe(level !== null);
     if (level !== null) expect(a.riskLevel).toBe(level);
   });
+  it.each([
+    [24, 3.09, 'LOW'],
+    [24, 3.1, 'LOW'],
+    [24, 3.11, 'MEDIUM'],
+    [48, 7.74, 'MEDIUM'],
+    [48, 7.75, 'MEDIUM'],
+    [48, 7.76, 'HIGH'],
+  ] as const)(
+    'classifies %sh of horizon and %sh of decimal effort as %s',
+    (hours, effort, level) => {
+      const data = workload();
+      data.tasks = [
+        task({
+          status: 'BLOCKED',
+          deadlineAt: time(hours),
+          priority: 'CRITICAL',
+          deadlineType: 'FIXED',
+        }),
+      ];
+      data.assignments = [
+        { ...data.assignments[0]!, remainingEffortHours: effort },
+      ];
+      data.capacities[0]!.approvedWeeklyHours = 21.7;
+      const [result] = evaluateRisk(data);
+      expect(result).toMatchObject({
+        riskLevel: level,
+        baseLevel: level,
+        triggeredRules: level === 'LOW' ? [] : ['R09'],
+        evaluationCoverage: 'COMPLETE',
+      });
+    },
+  );
+  it('adds decimal effort across tasks at the same horizon before comparing', () => {
+    const data = workload();
+    data.tasks = ['a', 'b', 'c'].map((id) =>
+      task({ id, status: 'BLOCKED', deadlineAt: time(24) }),
+    );
+    data.assignments = data.tasks.map((t, index) => ({
+      ...data.assignments[0]!,
+      id: 'r-' + t.id,
+      taskId: t.id,
+      remainingEffortHours: [0.05, 0.56, 2.49][index]!,
+    }));
+    data.capacities[0]!.approvedWeeklyHours = 21.7;
+    for (const result of evaluateRisk(data)) {
+      expect(result.triggeredRules).toEqual([]);
+      expect(
+        result.evidence.find((e) => e.field === 'cumulativeRemainingHours')
+          ?.value,
+      ).toBe(3.1);
+      expect(
+        result.evidence.find((e) => e.field === 'workloadRatioPercent')?.value,
+      ).toBe(100);
+    }
+  });
+  it.each([
+    [-1, 'MEDIUM'],
+    [1, 'LOW'],
+  ] as const)(
+    'uses the exact millisecond horizon at +24h %+d ms',
+    (offset, level) => {
+      const data = workload();
+      const deadlineAt = new Date(Date.parse(time(24)) + offset).toISOString();
+      data.tasks = [task({ status: 'BLOCKED', deadlineAt })];
+      data.assignments = [{ ...data.assignments[0]!, remainingEffortHours: 3 }];
+      expect(evaluateRisk(data)[0]!.riskLevel).toBe(level);
+    },
+  );
   it('missing remaining creates Partial while 0 is evaluated and never receives overload', () => {
     const data = workload();
     data.assignments[0]!.remainingEffortHours = 0;

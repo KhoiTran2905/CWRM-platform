@@ -10,6 +10,7 @@ import type {
 } from './risk.types.js';
 
 const HOUR = 3_600_000;
+const WEEK = 168 * HOUR;
 const LEVELS: Record<RiskLevel, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
 const TASK_STATES = ['TO_DO', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'DONE'];
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
@@ -43,6 +44,48 @@ function timestamp(value: string, field: string): number {
 function nonnegative(value: number, field: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
     throw new RiskInputError(field);
+}
+
+/** Interpret the normalized number's decimal representation, including scientific notation. */
+function decimalParts(value: number): { units: bigint; scale: number } {
+  const [digits = '0', exponent = '0'] = value.toString().split('e');
+  const [whole = '0', fractional = ''] = digits.split('.');
+  const scale = fractional.length - Number(exponent);
+  const units = BigInt(whole + fractional);
+  return scale < 0
+    ? { units: units * 10n ** BigInt(-scale), scale: 0 }
+    : { units, scale };
+}
+
+function workloadHours(
+  weeklyHours: number,
+  efforts: number[],
+  millisecondsToDeadline: number,
+) {
+  const capacity = decimalParts(weeklyHours);
+  const remaining = efforts.map(decimalParts);
+  const scale = remaining.reduce(
+    (places, effort) => Math.max(places, effort.scale),
+    capacity.scale,
+  );
+  const atScale = (value: ReturnType<typeof decimalParts>) =>
+    value.units * 10n ** BigInt(scale - value.scale);
+  const total = remaining.reduce((sum, effort) => sum + atScale(effort), 0n);
+
+  // Compare workload hours with weekly capacity prorated over the exact horizon.
+  // The common decimal scale cancels, and 125% is the exact fraction 5/4.
+  const workload = total * BigInt(WEEK);
+  const available = atScale(capacity) * BigInt(millisecondsToDeadline);
+  const aboveCapacity = workload > available;
+  const aboveHighThreshold = workload * 4n > available * 5n;
+  const remainingHours = Number(total.toString() + 'e-' + scale);
+  const availableHours =
+    workload === available
+      ? remainingHours
+      : workload * 4n === available * 5n
+        ? remainingHours / 1.25
+        : weeklyHours * (millisecondsToDeadline / WEEK);
+  return { remainingHours, availableHours, aboveCapacity, aboveHighThreshold };
 }
 function uniqueById<T extends { id: string }>(
   values: T[],
@@ -431,14 +474,18 @@ export function evaluateRisk(input: RiskEngineInput): RiskEngineResult[] {
         }
         continue;
       }
-      const remaining = cumulative.reduce(
-        (sum, a) => sum + a.remainingEffortHours!,
-        0,
+      const millisecondsToDeadline = horizon - now;
+      const {
+        remainingHours: remaining,
+        availableHours,
+        aboveCapacity,
+        aboveHighThreshold,
+      } = workloadHours(
+        capacity!.approvedWeeklyHours!,
+        cumulative.map((a) => a.remainingEffortHours!),
+        millisecondsToDeadline,
       );
-      const remainingContinuousHoursToDeadline = (horizon - now) / HOUR;
-      const availableHours =
-        (capacity!.approvedWeeklyHours! * remainingContinuousHoursToDeadline) /
-        168;
+      const remainingContinuousHoursToDeadline = millisecondsToDeadline / HOUR;
       if (
         !Number.isFinite(availableHours) ||
         availableHours <= 0 ||
@@ -447,8 +494,7 @@ export function evaluateRisk(input: RiskEngineInput): RiskEngineResult[] {
         throw new RiskInputError('R09.numericRange');
       const ratio = (remaining / availableHours) * 100;
       if (!Number.isFinite(ratio)) throw new RiskInputError('R09.numericRange');
-      const level: RiskLevel =
-        remaining > availableHours * 1.25 ? 'HIGH' : 'MEDIUM';
+      const level: RiskLevel = aboveHighThreshold ? 'HIGH' : 'MEDIUM';
       const groupId = 'group-' + ++groupIndex;
       for (const assignment of cumulative) {
         const result = results.get(assignment.taskId)!;
@@ -464,11 +510,7 @@ export function evaluateRisk(input: RiskEngineInput): RiskEngineResult[] {
           highThresholdPercent: 125,
         }))
           evidence(result, 'R09', field, value, 'evaluation', groupId);
-        if (
-          remaining <= availableHours ||
-          assignment.remainingEffortHours === 0
-        )
-          continue;
+        if (!aboveCapacity || assignment.remainingEffortHours === 0) continue;
         const task = tasks.get(assignment.taskId)!;
         trigger(task, result, 'R09', level, {});
       }
