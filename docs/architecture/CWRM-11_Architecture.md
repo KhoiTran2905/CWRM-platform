@@ -1,6 +1,6 @@
 # CWRM-11 — Kiến trúc hệ thống
 
-**Trạng thái:** bản thiết kế 0.3.3-draft cập nhật ngày 17/11/2026 khi bắt đầu CWRM-24 (độ dài mật khẩu, 404 cho người ngoài workspace); 0.3.2-draft cập nhật cùng ngày theo quyết định PM-03; 0.3.1-draft cập nhật cùng ngày theo review CWRM-18; nền thiết kế 0.3.0-draft lập ngày 14/11/2026 và đồng bộ theo Clarification FINAL-01..08 được PM duyệt ngày 15/11/2026. Nguồn nghiệp vụ là Scope v0.2 Final (14/11/2026) kèm Clarification FINAL-01..08 (PM duyệt 15/11/2026). ADR kỹ thuật được Tech Lead chấp thuận ngày 11/11/2026; lần cập nhật này không sửa ADR-001.
+**Trạng thái:** contract 0.3.4-draft (PM nghiệm thu nội dung 30/11/2026, CWRM-33 #10245) không đổi luồng hay module nên nội dung file này giữ nguyên; bản thiết kế 0.3.3-draft cập nhật ngày 17/11/2026 khi bắt đầu CWRM-24 (độ dài mật khẩu, 404 cho người ngoài workspace); 0.3.2-draft cập nhật cùng ngày theo quyết định PM-03; 0.3.1-draft cập nhật cùng ngày theo review CWRM-18; nền thiết kế 0.3.0-draft lập ngày 14/11/2026 và đồng bộ theo Clarification FINAL-01..08 được PM duyệt ngày 15/11/2026. Nguồn nghiệp vụ là Scope v0.2 Final (14/11/2026) kèm Clarification FINAL-01..08 (PM duyệt 15/11/2026). ADR kỹ thuật được Tech Lead chấp thuận ngày 11/11/2026; lần cập nhật này không sửa ADR-001.
 
 ## 1. Ranh giới và cấu trúc triển khai
 

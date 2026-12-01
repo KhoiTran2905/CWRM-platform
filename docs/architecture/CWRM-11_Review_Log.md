@@ -317,7 +317,9 @@ Bảo (PM/BA) review 0.3.3-draft ở Jira CWRM-18 comment 10127: đạt về n�
 
 ## Review Candidate 0.3.4-draft (24/11/2026)
 
-**Trạng thái:** Review Candidate. Ngày 26/11/2026 PM duyệt **thiết kế** P-01, P-02 và P-03 (22 quy tắc, CWRM-33 #10203), nhưng **chưa phát hành** contract. Baseline đang áp dụng vẫn là `0.3.3-draft` trên `main`. Nhánh `feature/CWRM-33-contract-0.3.4-draft` chỉ sửa `openapi.yaml`, `CWRM-11_ERD.md` và file này. PR để ở dạng Draft và chỉ merge sau khi PM duyệt. Không đổi Scope v0.2 Final, FINAL-01..08 hay WBS Final v1.0.
+**Trạng thái hiện tại (01/12/2026):** PM nghiệm thu nội dung contract ngày 30/11/2026 (CWRM-33 #10245, C33-05.1) và cho chuẩn bị phát hành (C33-05.2). Bản này thành baseline khi PR #10 được merge vào `main`; việc merge cần quyết định riêng của PM sau khi kiểm delta cuối (C33-05.3). Xem mục "Chuẩn bị phát hành theo PM #10245" ở cuối. Đoạn trạng thái dưới đây giữ nguyên để truy vết.
+
+**Trạng thái (24–27/11):** Review Candidate. Ngày 26/11/2026 PM duyệt **thiết kế** P-01, P-02 và P-03 (22 quy tắc, CWRM-33 #10203), nhưng **chưa phát hành** contract. Baseline đang áp dụng vẫn là `0.3.3-draft` trên `main`. Nhánh `feature/CWRM-33-contract-0.3.4-draft` chỉ sửa `openapi.yaml`, `CWRM-11_ERD.md` và file này. PR để ở dạng Draft và chỉ merge sau khi PM duyệt. Không đổi Scope v0.2 Final, FINAL-01..08 hay WBS Final v1.0.
 
 **Nguồn:** CWRM-33 mục "Authorized pre-sprint preparation"; PM decision EST-03 (CWRM-32 #10174); Khôi xác nhận nội dung ở CWRM-33 #10181. Ba điểm L1–L3 là chỗ contract lệch ERD, phát hiện khi lập plan WP-014B ngày 23/11.
 
@@ -427,10 +429,10 @@ Commit này chỉ sửa `openapi.yaml` và file này. ERD không đổi: không 
 
 | ID | Operation | Khai báo trước | Khai báo mới | Trạng thái |
 |---|---|---|---|---|
-| CD-01 | `acceptWorkspaceInvitation`, `declineWorkspaceInvitation` | 409, thiếu 422 | Thêm 422 | Chờ Ban retest |
-| CD-02 | `approveMemberCapacity` | thiếu 422 | Thêm 422 | Chờ Ban retest |
-| CD-03 | `updateTeam`, `updateRole`, `updateSkill` | thiếu 409 | Thêm 409 | Chờ Ban retest |
-| CD-04 | `declareMyCapacity` | thiếu 404 | Thêm 404 | Chờ Ban retest |
+| CD-01 | `acceptWorkspaceInvitation`, `declineWorkspaceInvitation` | 409, thiếu 422 | Thêm 422 | Chờ Ban retest; **đạt** ở CWRM-33 #10236 (30/11) |
+| CD-02 | `approveMemberCapacity` | thiếu 422 | Thêm 422 | Chờ Ban retest; **đạt** ở CWRM-33 #10236 (30/11) |
+| CD-03 | `updateTeam`, `updateRole`, `updateSkill` | thiếu 409 | Thêm 409 | Chờ Ban retest; **đạt** ở CWRM-33 #10236 (30/11) |
+| CD-04 | `declareMyCapacity` | thiếu 404 | Thêm 404 | Chờ Ban retest; **đạt** ở CWRM-33 #10236 (30/11) |
 
 Tổng cộng 7 khai báo status được thêm, khớp với 7 khai báo Ban đếm ở CWRM-33 #10221. Theo C33-04.5, CD-01–04 vẫn mở cho tới khi Ban xác nhận trên đúng SHA.
 
@@ -440,3 +442,47 @@ Tổng cộng 7 khai báo status được thêm, khớp với 7 khai báo Ban đ
 - Render Mermaid (`@mermaid-js/mermaid-cli`): cả 3 sơ đồ của `CWRM-11_ERD.md` render được, kể cả sơ đồ mục 2 có thêm hai cột. Architecture không đổi nên không render lại.
 - Commit P-03 (26/11/2026): `redocly lint` 2.84.0 (recommended) hợp lệ, 3 cảnh báo, giống baseline. Ví dụ của `FilterNotAvailable` khớp schema mới. Kiểm phủ định bằng cách sửa tạm ví dụ: `unsupportedFilters: []`, tên ngoài danh sách (`teamId`), phần tử trùng, `code` khác và `details` có trường thừa đều bị rule `no-invalid-media-type-examples` bắt. ERD và Architecture không đổi trong commit này nên không render lại sơ đồ.
 - Commit hoàn thiện theo #10219 (27/11/2026): `redocly lint` 2.84.0 (recommended) hợp lệ, 3 cảnh báo, giống baseline. Script đọc `openapi.yaml` bằng `js-yaml` xác nhận đủ 7 khai báo của CD-01–04; cùng script trên `633ac0f` báo thiếu cả 7. Build đối chiếu: PR #11 `acc4b0f`, lint, typecheck, build đạt; unit 39/39, e2e 4/4, `test:int` 40/40 với PostgreSQL 17. ERD và Architecture không đổi nên không render lại sơ đồ.
+
+### Chuẩn bị phát hành theo PM #10245 (01/12/2026)
+
+**Nguồn:** CWRM-33 #10245 (PM, 30/11/2026), C33-05.1–C33-05.6, phương án B. Đầu vào nghiệm thu: Hiệp review đặc tả frontend (CWRM-33 #10230, 27/11), Ban retest CD-01–04 đạt 4/4 và TM-01–12 đạt 12/12 trên PR #10 `6fa3ab8` + PR #11 `acc4b0f` (CWRM-33 #10236, CWRM-39 #10238, 30/11).
+
+#### Phạm vi được nghiệm thu
+
+| Phần | Nội dung | Trạng thái |
+|---|---|---|
+| P-01–P-03 | 22 quy tắc của #10203 | Nghiệm thu contract (C33-05.1) |
+| C33-01–C33-04 | 10 quyết định của #10219 và CD-01–CD-04 | Nghiệm thu contract; CD-01–04 Ban retest đạt |
+| Guard R khi gỡ/vô hiệu hóa membership | Scope §3.3, C33-02.3 | **Pending/BLOCKED** theo WP-024A/B, WP-026. Không ghi PASS. |
+| Bổ sung contract Task CRUD (37 quy tắc CWRM-34 #10233) | | Không thuộc bản này. Quản lý ở revision `0.3.5-draft` (C33-05.4). |
+
+Nghiệm thu contract không phải nghiệm thu implementation. Kết quả QA hiện có là trên build draft; smoke trên `main` và nghiệm thu 6 AC của WP-014B vẫn theo C33-05.5/C33-05.6.
+
+#### Thay đổi trong commit này (chỉ metadata phát hành và làm rõ quyết định đã duyệt)
+
+| File | Thay đổi |
+|---|---|
+| `openapi.yaml` | Thêm đoạn "Trạng thái phiên bản" ở đầu `info.description`: ngày nghiệm thu, phạm vi, điều kiện thành baseline, giới hạn Pending. Ba chỗ "chưa phát hành" ở dòng `FILTER_NOT_AVAILABLE`, `listTasks`, `getManagerDashboard` đổi thành "nghiệm thu contract". `info.version` giữ `0.3.4-draft`. |
+| `openapi.yaml` | Làm rõ guard R (C33-05.3) ở `updateWorkspaceMembership`, `removeWorkspaceMembership`, `removeTeamMember`, xem bảng dưới. |
+| `CWRM-11_ERD.md` | Dòng Trạng thái và câu mở đầu danh sách mã lỗi. Không đổi bảng, cột hay ràng buộc. |
+| `CWRM-11_Architecture.md` | Dòng Trạng thái ghi 0.3.4-draft không đổi luồng hay module (đã hẹn ở mục "Ảnh hưởng"). Không đổi nội dung khác. |
+| File này | Mục này, dòng trạng thái đầu mục 0.3.4-draft, cột trạng thái CD-01–04. |
+
+Không đổi schema, path, response, mã lỗi, `x-permission` hay hành vi runtime. Theo C33-05.3, không cần chạy lại toàn bộ QA.
+
+#### Guard R trên các thao tác membership (C33-02.3, C33-05.3)
+
+Guard R là invariant ở Scope §3.3: task chưa DONE không được mất R Accepted cuối khi chưa có R thay thế Accepted. Vi phạm trả 422 `RESPONSIBILITY_REQUIRED`, không đổi dữ liệu, giống guard A.
+
+| Operation | Thay đổi có thể làm mất R | Guard áp dụng |
+|---|---|---|
+| `PATCH /workspaces/{workspaceId}/members/{userId}` đổi `status` sang INACTIVE | Có: mọi team membership trong workspace chuyển INACTIVE (C33-02.2). | Manager cuối, A, **R** |
+| `PATCH /workspaces/{workspaceId}/members/{userId}` hạ `role` MANAGER → MEMBER | Không: Member vẫn là R được. | Manager cuối, A. Không qua guard R. |
+| `DELETE /workspaces/{workspaceId}/members/{userId}` | Có, như chuyển INACTIVE. | Manager cuối, A, **R** |
+| `DELETE /teams/{teamId}/members/{userId}` | Có, với task của team đó. | A của task thuộc team, **R** của task thuộc team |
+
+Trước bản này, mô tả `updateWorkspaceMembership` chưa nhắc guard R. Bản này chỉ ghi lại quy tắc đã có ở Scope và C33-02.3, không thêm quyết định mới. Build PR #11 chưa có bảng `assignments` nên guard R chưa có dữ liệu để kiểm; Ban giữ BLOCKED ở CWRM-39.
+
+#### Minh chứng
+
+Xem bình luận bàn giao trên CWRM-33 (SHA cuối, danh sách file, delta so với `6fa3ab8`, kết quả `redocly lint`).
