@@ -10,7 +10,7 @@ import { getWorkspaceFormOptions } from "@/components/task/workspace-options";
 import {
   assignmentModeLabel,
   deadlineTypeLabel,
-  formatDateTimeUtc,
+  formatDateTimeVn,
   formatHours,
   labelFor,
   priorityLabel,
@@ -206,8 +206,8 @@ export default async function TaskDetailPage({
                   <strong>{task.teamName}</strong>
                 </div>
                 <div>
-                  <span>Hạn hoàn thành (UTC)</span>
-                  <strong>{formatDateTimeUtc(task.deadlineAt)}</strong>
+                  <span>Hạn hoàn thành (GMT+7)</span>
+                  <strong>{formatDateTimeVn(task.deadlineAt)}</strong>
                 </div>
                 <div>
                   <span>Loại hạn chót</span>
@@ -228,11 +228,11 @@ export default async function TaskDetailPage({
                 </div>
                 <div>
                   <span>Thời điểm tạo</span>
-                  <small>{formatDateTimeUtc(task.createdAt)}</small>
+                  <small>{formatDateTimeVn(task.createdAt)}</small>
                 </div>
                 <div>
                   <span>Cập nhật gần nhất</span>
-                  <small>{formatDateTimeUtc(task.updatedAt)}</small>
+                  <small>{formatDateTimeVn(task.updatedAt)}</small>
                 </div>
               </div>
 

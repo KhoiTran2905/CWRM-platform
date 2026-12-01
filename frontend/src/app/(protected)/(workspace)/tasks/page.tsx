@@ -66,11 +66,7 @@ export default async function TasksPage(props: {
   try {
     pageData = await listTasks(query);
   } catch (error) {
-    const parsed = toTaskErrorInfo(error);
-    if (parsed.code === "FILTER_NOT_AVAILABLE") {
-      console.warn("[tasks] Filter not available:", parsed.unsupportedFilters, parsed.message);
-    }
-    errorInfo = parsed;
+    errorInfo = toTaskErrorInfo(error);
   }
 
   return (

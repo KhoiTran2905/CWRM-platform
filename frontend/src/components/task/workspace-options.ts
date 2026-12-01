@@ -6,41 +6,49 @@ interface PageResponse<T> {
   total?: number;
 }
 
+export type CatalogRequestFn = <T>(path: string) => Promise<T>;
+
+export interface LoadWorkspaceFormOptionsConfig {
+  maxPages?: number;
+  pageSize?: number;
+}
+
 const CATALOG_PAGE_SIZE = 100;
 const CATALOG_MAX_PAGES = 10;
 
 async function fetchAllCatalogPages<T>(
   pathPrefix: string,
-  token: string,
+  requestFn: CatalogRequestFn,
   label: string,
+  maxPages = CATALOG_MAX_PAGES,
+  pageSize = CATALOG_PAGE_SIZE,
 ): Promise<{ items: T[]; failed: boolean; truncated: boolean }> {
   const items: T[] = [];
   let truncated = false;
 
   try {
-    for (let page = 1; page <= CATALOG_MAX_PAGES; page += 1) {
+    for (let page = 1; page <= maxPages; page += 1) {
       const separator = pathPrefix.includes("?") ? "&" : "?";
-      const res = await backendRequest<PageResponse<T>>(
-        `${pathPrefix}${separator}page=${page}&pageSize=${CATALOG_PAGE_SIZE}`,
-        { token },
+      const res = await requestFn<PageResponse<T>>(
+        `${pathPrefix}${separator}page=${page}&pageSize=${pageSize}`,
       );
       const batch = res?.items ?? [];
       items.push(...batch);
       const total = typeof res?.total === "number" ? res.total : undefined;
-      if (batch.length < CATALOG_PAGE_SIZE) {
+      if (batch.length < pageSize) {
         break;
       }
       if (total !== undefined && items.length >= total) {
         break;
       }
-      if (page === CATALOG_MAX_PAGES) {
+      if (page === maxPages) {
         truncated = total === undefined || items.length < total;
       }
     }
     return { items, failed: false, truncated };
   } catch (error) {
     console.error(`[workspace-options] Failed to load ${label}:`, error);
-    return { items, failed: items.length === 0, truncated: items.length > 0 };
+    return { items: [], failed: true, truncated: false };
   }
 }
 
@@ -61,22 +69,17 @@ interface MemberItem {
   workspaceRole: string;
 }
 
-export async function getWorkspaceFormOptions(
+/**
+ * Pure loader for workspace task form options. Accepts `requestFn` so callers
+ * can inject `backendRequest` in Next.js or a mock in unit tests.
+ */
+export async function loadWorkspaceFormOptions(
+  requestFn: CatalogRequestFn,
   workspaceId: string,
+  config?: LoadWorkspaceFormOptionsConfig,
 ): Promise<TaskFormOptions> {
-  const token = await accessToken();
-  if (!token) {
-    return {
-      teams: [],
-      accountableUsers: [],
-      failedTeamIds: [],
-      teamsFailed: true,
-      rolesFailed: true,
-      skillsFailed: true,
-      roles: [],
-      skills: [],
-    };
-  }
+  const maxPages = config?.maxPages ?? CATALOG_MAX_PAGES;
+  const pageSize = config?.pageSize ?? CATALOG_PAGE_SIZE;
 
   const accountableUsers: Array<{
     teamId: string;
@@ -88,52 +91,57 @@ export async function getWorkspaceFormOptions(
   const [teamsResult, rolesResult, skillsResult] = await Promise.all([
     fetchAllCatalogPages<TeamItem>(
       `/workspaces/${encodeURIComponent(workspaceId)}/teams`,
-      token,
+      requestFn,
       "workspace teams",
+      maxPages,
+      pageSize,
     ),
     fetchAllCatalogPages<LabelItem>(
       `/workspaces/${encodeURIComponent(workspaceId)}/roles`,
-      token,
+      requestFn,
       "workspace roles",
+      maxPages,
+      pageSize,
     ),
     fetchAllCatalogPages<LabelItem>(
       `/workspaces/${encodeURIComponent(workspaceId)}/skills`,
-      token,
+      requestFn,
       "workspace skills",
+      maxPages,
+      pageSize,
     ),
   ]);
 
-  const teams = teamsResult.items;
+  const teamsIncomplete = teamsResult.failed || teamsResult.truncated;
+  const teams = teamsIncomplete ? [] : teamsResult.items;
   const roles = rolesResult.items;
   const skills = skillsResult.items;
 
   // Load ACTIVE workspace managers for each team as eligible Accountable (A) users
   await Promise.all(
     teams.map(async (team) => {
-      try {
-        const membersRes = await backendRequest<PageResponse<MemberItem>>(
-          `/teams/${encodeURIComponent(team.id)}/members?pageSize=100`,
-          { token },
-        );
-        const members = membersRes?.items ?? [];
-        for (const member of members) {
-          if (
-            member.status === "ACTIVE" &&
-            member.workspaceRole === "MANAGER"
-          ) {
-            accountableUsers.push({
-              teamId: team.id,
-              userId: member.userId,
-              displayName: member.displayName || "Manager chưa có tên hiển thị",
-            });
-          }
-        }
-      } catch (error) {
-        console.error(
-          `[workspace-options] Failed to load members for team ${team.id}:`,
-          error,
-        );
+      const membersResult = await fetchAllCatalogPages<MemberItem>(
+        `/teams/${encodeURIComponent(team.id)}/members`,
+        requestFn,
+        `members for team ${team.id}`,
+        maxPages,
+        pageSize,
+      );
+      if (membersResult.failed || membersResult.truncated) {
         failedTeamIds.push(team.id);
+        return;
+      }
+      for (const member of membersResult.items) {
+        if (
+          member.status === "ACTIVE" &&
+          member.workspaceRole === "MANAGER"
+        ) {
+          accountableUsers.push({
+            teamId: team.id,
+            userId: member.userId,
+            displayName: member.displayName || "Manager chưa có tên hiển thị",
+          });
+        }
       }
     }),
   );
@@ -143,6 +151,7 @@ export async function getWorkspaceFormOptions(
     accountableUsers,
     failedTeamIds,
     teamsFailed: teamsResult.failed,
+    teamsTruncated: teamsResult.truncated,
     rolesFailed: rolesResult.failed,
     skillsFailed: skillsResult.failed,
     rolesTruncated: rolesResult.truncated,
@@ -150,4 +159,28 @@ export async function getWorkspaceFormOptions(
     roles: roles.map((r) => ({ id: r.id, name: r.name })),
     skills: skills.map((s) => ({ id: s.id, name: s.name })),
   };
+}
+
+export async function getWorkspaceFormOptions(
+  workspaceId: string,
+): Promise<TaskFormOptions> {
+  const token = await accessToken();
+  if (!token) {
+    return {
+      teams: [],
+      accountableUsers: [],
+      failedTeamIds: [],
+      teamsFailed: true,
+      teamsTruncated: false,
+      rolesFailed: true,
+      skillsFailed: true,
+      roles: [],
+      skills: [],
+    };
+  }
+
+  return loadWorkspaceFormOptions(
+    (path) => backendRequest(path, { token }),
+    workspaceId,
+  );
 }

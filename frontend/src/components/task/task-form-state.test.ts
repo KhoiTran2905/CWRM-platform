@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { TaskFormOptions } from "@/lib/task/types";
 import {
+  formatDateTimeVn,
+  toDateTimeLocalVn,
+  toIsoFromDateTimeLocal,
+} from "./task-format";
+import {
   createTaskFormInitialValues,
   taskFormSyncKey,
   unlistedSelectedIds,
@@ -175,4 +180,19 @@ test("FE36-01: bảo toàn role/skill đã lưu khi danh mục lỗi tải hoặ
     unlistedSelectedIds(initial.skillIds, [{ id: "skill-1" }]),
     ["skill-hidden"],
   );
+});
+
+test("CWRM-36: hiển thị và chuyển đổi hạn theo Asia/Ho_Chi_Minh qua ranh giới ngày/tháng/năm", () => {
+  const utcCrossYear = "2026-12-31T20:30:00.000Z";
+  assert.equal(toDateTimeLocalVn(utcCrossYear), "2027-01-01T03:30");
+  assert.equal(toIsoFromDateTimeLocal("2027-01-01T03:30"), utcCrossYear);
+  assert.equal(formatDateTimeVn(utcCrossYear), "03:30 01/01/2027 (GMT+7)");
+
+  // Khi không sửa deadline ở form edit, initialDeadlineIso giữ nguyên instant gốc.
+  const initial = createTaskFormInitialValues(
+    { ...baseTask, deadlineAt: utcCrossYear },
+    emptyOptions,
+  );
+  assert.equal(initial.deadlineLocal, "2027-01-01T03:30");
+  assert.equal(initial.initialDeadlineIso, utcCrossYear);
 });

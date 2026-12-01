@@ -19,7 +19,7 @@ import {
 import {
   assignmentModeLabel,
   deadlineTypeLabel,
-  formatDateTimeUtc,
+  formatDateTimeVn,
   toIsoFromDateTimeLocal,
 } from "@/components/task/task-format";
 import {
@@ -119,6 +119,7 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
 
   const managers = options.accountableUsers.filter((item) => item.teamId === teamId);
   const teamMembersFailed = Boolean(teamId && options.failedTeamIds?.includes(teamId));
+  const teamsUnavailable = Boolean(options.teamsFailed || options.teamsTruncated);
   const fieldErrors = (name: string) => localFields[name] ?? state.fields?.[name];
 
   function clearLocal(name: string) {
@@ -165,12 +166,20 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
       next.deadlineAt = ["Chọn hạn hoàn thành."];
     }
     if (!isEdit) {
-      if (!teamId) next.teamId = ["Chọn nhóm phụ trách."];
+      if (teamsUnavailable) {
+        next.teamId = [
+          options.teamsTruncated
+            ? "Danh sách nhóm quá dài nên chưa thể tải đầy đủ. Không thể tạo công việc mới lúc này."
+            : "Không thể tải danh sách nhóm phụ trách. Vui lòng thử tải lại trang.",
+        ];
+      } else if (!teamId) {
+        next.teamId = ["Chọn nhóm phụ trách."];
+      }
       if (teamMembersFailed) {
         next.accountableUserId = [
           "Không thể tải danh sách thành viên của nhóm để chọn người phê duyệt.",
         ];
-      } else if (!accountableUserId) {
+      } else if (!teamsUnavailable && !accountableUserId) {
         next.accountableUserId = ["Chọn người phê duyệt (A)."];
       }
       if (!/^\d+$/.test(requiredPeople) || Number(requiredPeople) < 1) {
@@ -291,11 +300,13 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
                 name="teamId"
                 value={teamId}
                 onChange={(event) => changeTeam(event.target.value)}
-                aria-invalid={Boolean(fieldErrors("teamId"))}
-                disabled={pending}
+                aria-invalid={Boolean(fieldErrors("teamId") || teamsUnavailable)}
+                disabled={pending || teamsUnavailable}
                 required
               >
-                <option value="">Chọn nhóm</option>
+                <option value="">
+                  {teamsUnavailable ? "Không tải được đầy đủ danh sách nhóm" : "Chọn nhóm"}
+                </option>
                 {options.teams.map((team) => (
                   <option value={team.id} key={team.id}>
                     {team.name}
@@ -303,6 +314,13 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
                 ))}
               </select>
               <FieldErrors messages={fieldErrors("teamId")} />
+              {teamsUnavailable ? (
+                <p className="field-hint-error">
+                  {options.teamsTruncated
+                    ? "Danh sách nhóm quá dài nên không thể tải đầy đủ. Không thể tạo công việc mới lúc này."
+                    : "Không thể tải danh sách nhóm phụ trách từ hệ thống. Vui lòng thử tải lại trang."}
+                </p>
+              ) : null}
             </label>
           )}
 
@@ -359,7 +377,7 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
           )}
 
           <label className="field">
-            Hạn hoàn thành (UTC)
+            Hạn hoàn thành (GMT+7)
             <input
               type="datetime-local"
               value={deadlineLocal}
@@ -372,7 +390,9 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
             {isEdit ? <input type="hidden" name="initialDeadlineAt" value={initialDeadlineIso} /> : null}
             <FieldErrors messages={fieldErrors("deadlineAt")} />
             <span className="field-hint">
-              {deadlineIso ? `Đã chọn: ${formatDateTimeUtc(deadlineIso)}` : "Chọn ngày và giờ theo UTC."}
+              {deadlineIso
+                ? `Đã chọn: ${formatDateTimeVn(deadlineIso)}`
+                : "Chọn ngày và giờ theo giờ Việt Nam (Asia/Ho_Chi_Minh)."}
             </span>
           </label>
 
@@ -706,7 +726,11 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
             <ArrowLeft size={15} />
             <span>Hủy</span>
           </Link>
-          <button className="button button-primary" type="submit" disabled={pending}>
+          <button
+            className="button button-primary"
+            type="submit"
+            disabled={pending || (!isEdit && (teamsUnavailable || teamMembersFailed))}
+          >
             {pending ? <Loader2 size={15} className="task-spin" /> : isEdit ? <Save size={15} /> : <Plus size={15} />}
             <span>{isEdit ? "Lưu thay đổi" : "Tạo công việc"}</span>
           </button>

@@ -1,5 +1,10 @@
 import type { Account, Workspace } from "@/lib/auth/types";
 import { BackendError, accessToken, backendRequest, getAccount, getSelectedWorkspace } from "@/lib/auth/server";
+import {
+  collectAllPages,
+  normalizeMySkillsResponse,
+  withPageQuery,
+} from "./adapter-helpers";
 import type {
   CapacityApproval,
   CapacityDeclaration,
@@ -38,41 +43,13 @@ async function requireInvitationToken(): Promise<string> {
 }
 
 export async function listMyInvitations(): Promise<WorkspaceInvitation[]> {
-  return listPage<WorkspaceInvitation>(pagePath("/workspace-invitations"), await requireInvitationToken());
+  return listPage<WorkspaceInvitation>("/workspace-invitations", await requireInvitationToken());
 }
 
 async function listPage<T>(path: string, token: string): Promise<T[]> {
-  const data = await backendRequest<{ items?: T[] }>(path, { token });
-  if (!Array.isArray(data.items)) {
-    throw new BackendError(502, "INVALID_API_RESPONSE", "API trả danh sách không đúng định dạng dự kiến.");
-  }
-  return data.items;
-}
-
-function pagePath(path: string): string {
-  return `${path}${path.includes("?") ? "&" : "?"}page=1&pageSize=100`;
-}
-
-function normalizeMySkillsResponse(body: unknown, fallbackVersion: number): MySkillsResult {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    throw new BackendError(502, "INVALID_API_RESPONSE", "API trả tập kỹ năng không đúng định dạng dự kiến.");
-  }
-  const data = body as { skillIds?: unknown; labelIds?: unknown; version?: unknown; skillsVersion?: unknown };
-  const ids = Array.isArray(data.skillIds)
-    ? data.skillIds.map(String)
-    : Array.isArray(data.labelIds)
-      ? data.labelIds.map(String)
-      : [];
-  const version =
-    typeof data.version === "number"
-      ? data.version
-      : typeof data.skillsVersion === "number"
-        ? data.skillsVersion
-        : fallbackVersion;
-  return {
-    skillIds: ids,
-    version,
-  };
+  return collectAllPages<T>((page, pageSize) =>
+    backendRequest<unknown>(withPageQuery(path, page, pageSize), { token }),
+  );
 }
 
 function mergeMissingMemberCapacities(
@@ -107,10 +84,10 @@ export async function getTeamOverview(): Promise<TeamOverview> {
   const role = membership.role;
 
   const [teams, roles, skills, myInvitations, myCapacity] = await Promise.all([
-    listPage<Team>(pagePath(`/workspaces/${encodeURIComponent(workspace.id)}/teams`), token),
-    listPage<Label>(pagePath(`/workspaces/${encodeURIComponent(workspace.id)}/roles`), token),
-    listPage<Label>(pagePath(`/workspaces/${encodeURIComponent(workspace.id)}/skills`), token),
-    listPage<WorkspaceInvitation>(pagePath("/workspace-invitations"), token),
+    listPage<Team>(`/workspaces/${encodeURIComponent(workspace.id)}/teams`, token),
+    listPage<Label>(`/workspaces/${encodeURIComponent(workspace.id)}/roles`, token),
+    listPage<Label>(`/workspaces/${encodeURIComponent(workspace.id)}/skills`, token),
+    listPage<WorkspaceInvitation>("/workspace-invitations", token),
     backendRequest<MemberCapacity>(`/workspaces/${encodeURIComponent(workspace.id)}/my-capacity`, { token }).catch(
       (error: unknown) => {
         if (error instanceof BackendError && error.status === 404) return null;
@@ -123,7 +100,7 @@ export async function getTeamOverview(): Promise<TeamOverview> {
     teams.map(async (team) => ({
       ...team,
       members: await listPage<TeamMembership>(
-        pagePath(`/teams/${encodeURIComponent(team.id)}/members`),
+        `/teams/${encodeURIComponent(team.id)}/members`,
         token,
       ),
     })),
@@ -133,11 +110,11 @@ export async function getTeamOverview(): Promise<TeamOverview> {
     role === "MANAGER"
       ? await Promise.all([
           listPage<WorkspaceInvitation>(
-            pagePath(`/workspaces/${encodeURIComponent(workspace.id)}/invitations`),
+            `/workspaces/${encodeURIComponent(workspace.id)}/invitations`,
             token,
           ),
-          listPage<MemberCapacity>(pagePath(`/workspaces/${encodeURIComponent(workspace.id)}/capacities`), token),
-          listPage<WorkspaceMembership>(pagePath(`/workspaces/${encodeURIComponent(workspace.id)}/members`), token),
+          listPage<MemberCapacity>(`/workspaces/${encodeURIComponent(workspace.id)}/capacities`, token),
+          listPage<WorkspaceMembership>(`/workspaces/${encodeURIComponent(workspace.id)}/members`, token),
         ])
       : [[] as WorkspaceInvitation[], [] as MemberCapacity[], [] as WorkspaceMembership[]];
 
@@ -258,7 +235,7 @@ export async function replaceMySkills(update: MySkillsUpdate): Promise<MySkillsR
     `/workspaces/${encodeURIComponent(context.workspace.id)}/my-skills`,
     { method: "PUT", body: update, token: context.token },
   );
-  return normalizeMySkillsResponse(body, update.expectedVersion);
+  return normalizeMySkillsResponse(body);
 }
 
 export async function declareMyCapacity(update: CapacityDeclaration): Promise<MemberCapacity> {

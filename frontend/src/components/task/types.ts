@@ -200,6 +200,7 @@ export interface TaskFormOptions {
   accountableUsers: AccountableUserOption[];
   failedTeamIds?: string[];
   teamsFailed?: boolean;
+  teamsTruncated?: boolean;
   rolesFailed?: boolean;
   skillsFailed?: boolean;
   rolesTruncated?: boolean;

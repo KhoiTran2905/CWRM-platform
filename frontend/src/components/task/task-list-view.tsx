@@ -22,7 +22,7 @@ import type {
 import {
   assignmentModeLabel,
   deadlineTypeLabel,
-  formatDateTimeUtc,
+  formatDateTimeVn,
   formatHours,
   formatPeople,
   priorityLabel,
@@ -230,7 +230,7 @@ export function TaskListView({
               <th>Hình thức</th>
               <th>Người phê duyệt (A)</th>
               <th>Người thực hiện (R)</th>
-              <th>Hạn hoàn thành (UTC)</th>
+              <th>Hạn hoàn thành (GMT+7)</th>
               <th>Nhân sự</th>
               <th>Ước lượng</th>
               <th style={{ textAlign: "right" }}>Thao tác</th>
@@ -320,7 +320,7 @@ export function TaskListView({
                     </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                        <span>{formatDateTimeUtc(task.deadlineAt)}</span>
+                        <span>{formatDateTimeVn(task.deadlineAt)}</span>
                         <small style={{ color: "var(--text-2)", fontSize: 11.5 }}>
                           {deadlineTypeLabel(task.deadlineType)}
                         </small>

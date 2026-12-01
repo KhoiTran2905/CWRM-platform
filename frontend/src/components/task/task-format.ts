@@ -4,51 +4,67 @@ import type {
   TaskPriority,
 } from "@/lib/task/types";
 
+const DISPLAY_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
 const dateTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
-  hour12: false,
-  timeZone: "UTC",
+  hourCycle: "h23",
+  timeZone: DISPLAY_TIME_ZONE,
 });
 
 const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
-  timeZone: "UTC",
+  timeZone: DISPLAY_TIME_ZONE,
 });
 
-export function formatDateTimeUtc(value: string | null | undefined): string {
+const localInputFormatter = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: DISPLAY_TIME_ZONE,
+});
+
+export function formatDateTimeVn(value: string | null | undefined): string {
   if (!value) return "Chưa có";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Không hợp lệ";
-  return `${dateTimeFormatter.format(date)} UTC`;
+  return `${dateTimeFormatter.format(date)} (GMT+7)`;
 }
 
-export function formatDateUtc(value: string | null | undefined): string {
+export function formatDateVn(value: string | null | undefined): string {
   if (!value) return "Chưa có";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Không hợp lệ";
   return dateFormatter.format(date);
 }
 
-export function toDateTimeLocalUtc(value: string | null | undefined): string {
+export function toDateTimeLocalVn(value: string | null | undefined): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(
-    date.getUTCHours(),
-  )}:${pad(date.getUTCMinutes())}`;
+  const parts = Object.fromEntries(
+    localInputFormatter
+      .formatToParts(date)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  const hour = parts.hour === "24" ? "00" : parts.hour;
+  return `${parts.year}-${parts.month}-${parts.day}T${hour}:${parts.minute}`;
 }
 
 export function toIsoFromDateTimeLocal(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) return "";
   const withSeconds = value.length === 16 ? `${value}:00` : value;
-  const date = new Date(`${withSeconds}Z`);
+  const date = new Date(`${withSeconds}+07:00`);
   if (Number.isNaN(date.getTime())) return "";
   return date.toISOString();
 }

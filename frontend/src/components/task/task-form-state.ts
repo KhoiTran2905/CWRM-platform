@@ -4,7 +4,7 @@ import type {
   TaskFormOptions,
   TaskPriority,
 } from "@/lib/task/types";
-import { toDateTimeLocalUtc } from "./task-format";
+import { toDateTimeLocalVn } from "./task-format";
 
 /**
  * Tập con các trường của Task mà form chỉnh sửa cần để khởi tạo. Khai báo theo
@@ -85,7 +85,7 @@ export function createTaskFormInitialValues(
   task: TaskFormSource | undefined,
   options: TaskFormOptions,
 ): TaskFormInitialValues {
-  const deadlineLocal = toDateTimeLocalUtc(task?.deadlineAt ?? undefined);
+  const deadlineLocal = toDateTimeLocalVn(task?.deadlineAt ?? undefined);
   const initialDeadlineIso = task?.deadlineAt ?? "";
   const initialDeadlineType = task?.deadlineType ?? "FLEXIBLE";
   const initialTeamId = task?.teamId ?? options.teams[0]?.id ?? "";

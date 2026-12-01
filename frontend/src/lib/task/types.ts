@@ -15,6 +15,7 @@ export interface TaskFormOptions {
   }>;
   failedTeamIds?: string[];
   teamsFailed?: boolean;
+  teamsTruncated?: boolean;
   rolesFailed?: boolean;
   skillsFailed?: boolean;
   rolesTruncated?: boolean;
