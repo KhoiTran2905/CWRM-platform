@@ -160,7 +160,7 @@ export class TaskCreateRequest {
   })
   title!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ maxLength: 10000 })
   @Optional()
   @IsString({ message: 'description phải là chuỗi.' })
   @CharacterLength(0, 10000, {
@@ -253,7 +253,7 @@ export class TaskPatchRequest {
   })
   title?: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional({ nullable: true, maxLength: 10000 })
   @NullableOptional()
   @IsString({ message: 'description phải là chuỗi hoặc null.' })
   @CharacterLength(0, 10000, {
@@ -315,8 +315,10 @@ export class TaskPatchRequest {
   requiredSkillIds?: string[];
 
   @ApiPropertyOptional({
+    minLength: 1,
+    maxLength: 2000,
     description:
-      'Bắt buộc khi đổi deadlineType (cả hai chiều) hoặc đổi deadlineAt của task đang FIXED (C34-05.1). Không nhận chuỗi rỗng hay chỉ có khoảng trắng.',
+      'Bắt buộc khi đổi deadlineType (cả hai chiều) hoặc đổi deadlineAt của task đang FIXED (C34-05.1). Không nhận chuỗi rỗng hay chỉ có khoảng trắng. Độ dài 1–2000 ký tự tính sau khi bỏ khoảng trắng đầu và cuối (C34-08.2).',
   })
   @Optional()
   @Transform(trim)

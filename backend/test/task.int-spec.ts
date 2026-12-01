@@ -662,6 +662,66 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
       ]);
     });
 
+    it('C34-08: description tối đa 10000 ký tự, reason tối đa 2000 ký tự sau trim; vượt trả 400 theo trường, không ghi gì', async () => {
+      const { manager, contentTeam } = await setup();
+      // Đếm theo ký tự (code point), không theo đơn vị UTF-16: 10000 emoji là 10000 ký tự.
+      const created = await api(app, manager)
+        .post('/tasks')
+        .send(taskBody(contentTeam, manager, { description: '😀'.repeat(10000) }))
+        .expect(201);
+      const createTooLong = await api(app, manager)
+        .post('/tasks')
+        .send(taskBody(contentTeam, manager, { description: 'a'.repeat(10001) }))
+        .expect(400);
+      expect(createTooLong.body.error.details.fields).toHaveProperty('description');
+      expect(await prisma.task.count()).toBe(1);
+
+      const path = `/tasks/${created.body.id}`;
+      const unchanged = async () => {
+        const row = await prisma.task.findUniqueOrThrow({
+          where: { id: created.body.id },
+        });
+        expect(row).toMatchObject({ deadlineType: 'FLEXIBLE', version: 1 });
+        expect(Array.from(row.description ?? '')).toHaveLength(10000);
+        expect(await auditActions(prisma, created.body.id)).toEqual(['TASK_CREATED']);
+      };
+
+      const patchTooLong = await api(app, manager)
+        .patch(path)
+        .send({ description: 'b'.repeat(10001), expectedVersion: 1 })
+        .expect(400);
+      expect(patchTooLong.body.error.details.fields).toHaveProperty('description');
+      await unchanged();
+
+      // reason 2001 ký tự sau trim: 400 theo reason, không đổi loại deadline.
+      const reasonTooLong = await api(app, manager)
+        .patch(path)
+        .send({
+          deadlineType: 'FIXED',
+          reason: 'r'.repeat(2001),
+          expectedVersion: 1,
+        })
+        .expect(400);
+      expect(reasonTooLong.body.error.details.fields).toHaveProperty('reason');
+      await unchanged();
+
+      // Đúng 2000 ký tự sau trim thì đạt; khoảng trắng hai đầu không bị tính.
+      const reason = 'r'.repeat(2000);
+      await api(app, manager)
+        .patch(path)
+        .send({
+          deadlineType: 'FIXED',
+          reason: `  ${reason}  `,
+          description: 'c'.repeat(10000),
+          expectedVersion: 1,
+        })
+        .expect(200);
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { objectId: created.body.id, reason: { not: null } },
+      });
+      expect(audit.reason).toBe(reason);
+    });
+
     it('tham chiếu sai được kiểm trước version (400 kể cả version cũ); milestone gán và bỏ được', async () => {
       const { manager, outsider, contentTeam, designTeam } = await setup();
       const task = await createTask(manager, contentTeam);
