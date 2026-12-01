@@ -572,6 +572,96 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
         .expect(422);
     });
 
+    it('C34-05.1/05.2: đổi loại deadline cả hai chiều cần reason; FLEXIBLE đổi thời điểm thì không; reason trắng bị từ chối', async () => {
+      const { manager, contentTeam } = await setup();
+      const task = await createTask(manager, contentTeam);
+      const path = `/tasks/${task.id}`;
+      const unchanged = async (version: number) => {
+        const row = await prisma.task.findUniqueOrThrow({
+          where: { id: task.id },
+        });
+        expect(row).toMatchObject({ deadlineType: 'FLEXIBLE', version });
+      };
+
+      // FLEXIBLE → FIXED thiếu reason, hoặc reason chỉ có khoảng trắng: 400, không đổi gì, không ghi audit.
+      for (const extra of [{}, { reason: '   ' }, { reason: '' }]) {
+        const response = await api(app, manager)
+          .patch(path)
+          .send({ deadlineType: 'FIXED', expectedVersion: 1, ...extra })
+          .expect(400);
+        expect(response.body.error.details.fields).toHaveProperty('reason');
+        await unchanged(1);
+      }
+      // Kèm đổi thời điểm cũng vậy.
+      await api(app, manager)
+        .patch(path)
+        .send({
+          deadlineType: 'FIXED',
+          deadlineAt: '2026-12-12T10:00:00Z',
+          expectedVersion: 1,
+        })
+        .expect(400);
+      // Version cũ được kiểm trước reason.
+      await api(app, manager)
+        .patch(path)
+        .send({ deadlineType: 'FIXED', expectedVersion: 9 })
+        .expect(409);
+      expect(await auditActions(prisma, task.id)).toEqual(['TASK_CREATED']);
+
+      // Gửi lại đúng loại đang có là no-op, không cần reason.
+      const noop = await api(app, manager)
+        .patch(path)
+        .send({ deadlineType: 'FLEXIBLE', expectedVersion: 1 })
+        .expect(200);
+      expect(noop.body.version).toBe(1);
+
+      // FLEXIBLE đổi thời điểm, giữ loại: không cần reason.
+      const moved = await api(app, manager)
+        .patch(path)
+        .send({ deadlineAt: '2026-12-11T10:00:00+07:00', expectedVersion: 1 })
+        .expect(200);
+      expect(moved.body).toMatchObject({
+        deadlineAt: '2026-12-11T03:00:00.000Z',
+        deadlineType: 'FLEXIBLE',
+        version: 2,
+      });
+
+      // FLEXIBLE → FIXED có reason: tăng đúng một version, audit ghi reason.
+      const fixed = await api(app, manager)
+        .patch(path)
+        .send({
+          deadlineType: 'FIXED',
+          reason: '  Hạn cam kết với khách  ',
+          expectedVersion: 2,
+        })
+        .expect(200);
+      expect(fixed.body).toMatchObject({ deadlineType: 'FIXED', version: 3 });
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { objectId: task.id, reason: { not: null } },
+      });
+      expect(audit).toMatchObject({
+        reason: 'Hạn cam kết với khách',
+        beforeValue: { deadlineType: 'FLEXIBLE', version: 2 },
+        afterValue: { deadlineType: 'FIXED', version: 3 },
+      });
+
+      // FIXED → FLEXIBLE có reason: đạt.
+      await api(app, manager)
+        .patch(path)
+        .send({
+          deadlineType: 'FLEXIBLE',
+          reason: 'Khách đồng ý linh hoạt',
+          expectedVersion: 3,
+        })
+        .expect(200);
+      expect(await auditActions(prisma, task.id)).toEqual([
+        'TASK_CREATED',
+        'TASK_UPDATED',
+        'TASK_UPDATED',
+        'TASK_UPDATED',
+      ]);
+    });
+
     it('tham chiếu sai được kiểm trước version (400 kể cả version cũ); milestone gán và bỏ được', async () => {
       const { manager, outsider, contentTeam, designTeam } = await setup();
       const task = await createTask(manager, contentTeam);

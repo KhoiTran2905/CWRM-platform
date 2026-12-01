@@ -261,9 +261,9 @@ export class TaskService {
   }
 
   /**
-   * Thứ tự kiểm (theo C33-03.2 của WP-014B): request (tham chiếu milestone/role/skill), expectedVersion,
-   * trạng thái (DONE không sửa), lý do khi đổi deadline FIXED, rồi mới xét no-op. No-op không tăng version,
-   * không ghi audit.
+   * Thứ tự kiểm (C33-03.2, C34-05.3): request (tham chiếu milestone/role/skill), expectedVersion,
+   * trạng thái (DONE không sửa, C34-05.6), lý do khi đổi deadline (C34-05.1), rồi mới xét no-op.
+   * No-op không tăng version, không ghi audit (C34-05.5).
    */
   update(
     taskId: string,
@@ -302,14 +302,14 @@ export class TaskService {
           input[field] !== undefined &&
           !sameValue(field, before[field], input[field]),
       );
-      const deadlineChanged =
-        changed.includes('deadlineAt') || changed.includes('deadlineType');
-      if (
-        locked.deadline_type === 'FIXED' &&
-        deadlineChanged &&
-        !input.reason
-      ) {
-        const message = 'Đổi deadline của task FIXED cần ghi lý do (reason).';
+      // C34-05.1: cần reason khi đổi loại deadline (cả hai chiều) hoặc đổi thời điểm của deadline đang FIXED.
+      // Đổi thời điểm của deadline FLEXIBLE mà giữ loại thì không cần.
+      const reasonRequired =
+        changed.includes('deadlineType') ||
+        (changed.includes('deadlineAt') && locked.deadline_type === 'FIXED');
+      if (reasonRequired && !input.reason) {
+        const message =
+          'Đổi loại deadline, hoặc đổi thời điểm của deadline FIXED, cần ghi lý do (reason).';
         throw new ApiException('VALIDATION_ERROR', 400, message, {
           fields: { reason: [message] },
         });

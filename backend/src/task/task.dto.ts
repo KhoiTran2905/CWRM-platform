@@ -314,7 +314,10 @@ export class TaskPatchRequest {
   })
   requiredSkillIds?: string[];
 
-  @ApiPropertyOptional({ description: 'Bắt buộc khi đổi deadline FIXED.' })
+  @ApiPropertyOptional({
+    description:
+      'Bắt buộc khi đổi deadlineType (cả hai chiều) hoặc đổi deadlineAt của task đang FIXED (C34-05.1). Không nhận chuỗi rỗng hay chỉ có khoảng trắng.',
+  })
   @Optional()
   @Transform(trim)
   @IsString({ message: 'reason phải là chuỗi.' })

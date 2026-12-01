@@ -127,7 +127,7 @@ backend/
 
 ## Phạm vi hiện tại
 
-Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (thiết kế P-01 PM duyệt 26/11/2026, chưa phát hành), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. Chưa triển khai milestone, phân công, Open Work, dependency, blocker, risk hoặc AI.
+Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. Chưa triển khai milestone, phân công, Open Work, dependency, blocker, risk hoặc AI.
 
 Các endpoint đã có:
 
@@ -173,24 +173,24 @@ Hành vi dưới đây theo quyết định của PM ở CWRM-33 #10219 (C33-01.
 9. C33-03.2: đặt Main Role kiểm `mainRoleId`, rồi `expectedVersion`, rồi mới xét no-op. Đặt lại đúng Main Role đang có là no-op, không tăng version, không ghi audit.
 10. C33-03.3: `GET /workspace-invitations` trả mọi trạng thái, mới nhất trước, cùng thời điểm thì theo `id`.
 
-Task (WP-015A) theo contract `0.3.4-draft` và Scope v0.2 Final:
+Task (WP-015A) theo contract `0.3.4-draft`, revision `0.3.5-draft` (37 quy tắc C34-01–C34-07, PM duyệt hướng hoàn thiện ở CWRM-34 #10233; contract chưa phát hành) và Scope v0.2 Final:
 
 - Quyền: `GET /tasks` cần membership ACTIVE (`workspaceId` trên query); Manager thấy task mọi team, Member chỉ task của team mình đang là thành viên ACTIVE. `GET /tasks/{taskId}` theo `TASK_ACCESS`; Member ngoài team nhận 404 như task không tồn tại. Sửa task cần Manager; Member trong team nhận 403, ngoài team nhận 404.
 - `POST /tasks` không có `workspaceId` trên URL; workspace lấy từ `teamId` trong body. A phải là Manager ACTIVE của workspace và thành viên ACTIVE của team (422 `ACCOUNTABLE_NOT_MANAGER`); milestone khác team trả 422 `MILESTONE_TEAM_MISMATCH`.
-- `PATCH /tasks/{taskId}` không nhận `status`, `accountableUserId`, `openWork` (400). Task DONE trả 422 `INVALID_STATE_TRANSITION`. Thứ tự kiểm: tham chiếu trong body, `expectedVersion`, trạng thái, lý do khi đổi deadline FIXED, rồi no-op (không tăng version, không ghi audit).
+- `PATCH /tasks/{taskId}` không nhận `status`, `accountableUserId`, `openWork` (400). Task DONE trả 422 `INVALID_STATE_TRANSITION`. Thứ tự kiểm: tham chiếu trong body, `expectedVersion`, trạng thái, lý do khi đổi deadline (C34-05.1), rồi no-op (không tăng version, không ghi audit).
 - Bộ lọc `riskLevel`, `responsibleUserId`, `openWorkState` hợp lệ trả 422 `FILTER_NOT_AVAILABLE` cho cả request (`details.unsupportedFilters` sắp theo tên); giá trị sai miền vẫn trả 400 trước. Các bộ lọc khác chạy trên dữ liệu thật.
 - Phần thuộc module chưa có trả đúng hiện trạng, không bịa: `risk: null`; không có R, chỗ giữ, request, dependency, blocker hay C/I (mảng rỗng, số đếm 0); `openWork.state` lấy từ cột `open_work_*` (NOT_OPENED/OPEN/CLOSED). `availableActions` chỉ gồm action đã có endpoint: `EDIT_TASK`, `UPDATE_REQUIRED_PEOPLE` cho Manager khi task chưa DONE. Chưa có assignment nên `PATCH required-people` chưa có chỗ nào đang giữ để chặn giảm.
 - Migration `20261128000000_wp015a_task_core` thay `open_work_open` bằng `open_work_opened_at`/`open_work_closed_at`/`open_work_closed_reason` và thêm các mốc R13 theo ERD. CHECK: task IN_PROGRESS phải có `current_in_progress_since`, task REVIEW phải có `current_review_since` (cam kết ở CWRM-37 #10209).
 
-Những chỗ contract chưa quy định và WP-015A đã chọn cách làm. Các điểm này cần Bảo, Hiệp và Ban xác nhận:
+Quyết định PM cho các điểm contract 0.3.4-draft chưa quy định (CWRM-34 #10233, 28/11/2026). Bảy điểm WP-015A tự chọn ở `05fe230` khớp với quyết định, trừ C34-05.1 đã sửa:
 
-1. `deadlineAfter`/`deadlineBefore` là khoảng nửa mở: `deadlineAt >= deadlineAfter` và `deadlineAt < deadlineBefore`.
-2. Danh sách sắp theo `deadlineAt` tăng dần, cùng hạn thì theo `id`.
-3. `POST /tasks` với team ngoài phạm vi caller được thấy (không tồn tại, workspace khác, hoặc Member không thuộc team) trả 400 `VALIDATION_ERROR` với `details.fields.teamId`, vì operation không khai 404. Member thấy team nhưng không phải Manager nhận 403.
-4. Milestone không tồn tại hoặc thuộc workspace khác trả 400 (`fields.milestoneId`); cùng workspace nhưng khác team trả 422 `MILESTONE_TEAM_MISMATCH`. Role/skill yêu cầu ngoài workspace trả 400 kèm `details.unknownRoleIds`/`unknownSkillIds`.
-5. Chỉ đổi `deadlineAt` hoặc `deadlineType` của task đang FIXED mới cần `reason`; đổi trường khác thì không.
-6. Giới hạn kỹ thuật theo cột: `effortEstimateHours` tối đa 999999.99 và 2 chữ số thập phân (DECIMAL(8,2)); `requiredPeople` tối đa 2147483647. `deadlineAt` phải có giờ và múi giờ.
-7. Member lọc theo `teamId` của team mình không thuộc nhận 200 với danh sách rỗng, không lộ task.
+1. C34-01: `deadlineAfter`/`deadlineBefore` là khoảng nửa mở `deadlineAt >= deadlineAfter` và `deadlineAt < deadlineBefore`, dùng riêng hoặc cùng nhau, so sánh thời điểm sau khi chuẩn hóa múi giờ.
+2. C34-02: danh sách sắp theo `deadlineAt` tăng dần, cùng hạn thì theo `id`; lọc theo quyền và bộ lọc trước, rồi mới sắp và phân trang. Không tự ưu tiên risk, priority hay status.
+3. C34-03: `POST /tasks` với team không tồn tại hoặc ngoài phạm vi caller được thấy (workspace khác, Member không thuộc team) trả cùng một lỗi 400 `VALIDATION_ERROR` với `details.fields.teamId`. Thấy team nhưng không phải Manager của workspace chứa team trả 403. Endpoint truy cập task trực tiếp vẫn trả 404 ngoài phạm vi.
+4. C34-04: milestone không tồn tại hoặc thuộc workspace khác trả 400 (`fields.milestoneId`); cùng workspace nhưng khác team trả 422 `MILESTONE_TEAM_MISMATCH`. Role/skill yêu cầu ngoài workspace trả 400 kèm `details.unknownRoleIds`/`unknownSkillIds`. Tham chiếu sai thì không ghi gì. Role/skill của task không chặn Member apply Open Work. Ca phụ thuộc Milestone API kiểm ở WP-015B.
+5. C34-05: cần `reason` khi đổi `deadlineType` (FIXED → FLEXIBLE và FLEXIBLE → FIXED) hoặc đổi `deadlineAt` của task đang FIXED. Không cần khi chỉ đổi thời điểm của deadline FLEXIBLE, chỉ sửa trường khác, hoặc deadline không đổi thật. `reason` rỗng hoặc chỉ có khoảng trắng trả 400. **Sửa so với `05fe230`:** trước đây đổi FLEXIBLE → FIXED không cần `reason` (Ban báo FAIL ở CWRM-34 #10239).
+6. C34-06: giới hạn kỹ thuật của DB, không phải giới hạn nghiệp vụ: `effortEstimateHours` từ 0 đến 999999.99, tối đa 2 chữ số thập phân (DECIMAL(8,2)), null khác 0; `requiredPeople` nguyên từ 1 đến 2147483647. Vượt miền trả 400, không làm tròn. `deadlineAt` phải có giờ và múi giờ, lưu UTC. Không giảm `requiredPeople` dưới `occupiedSlots`: chưa có assignment nên kiểm ở WP-024A/B.
+7. C34-07: Member chỉ thấy task của team mình là thành viên ACTIVE. Lọc theo `teamId` ngoài phạm vi hoặc không tồn tại trả 200 với trang rỗng, không lộ tên team hay số task. Caller không có membership ACTIVE trong workspace nhận 404. Bộ lọc chưa hỗ trợ vẫn trả 422 `FILTER_NOT_AVAILABLE`, không dùng 200 rỗng để che.
 
 Mọi mốc thời gian nghiệp vụ (`respondedAt`, `declaredAt`, `approvedAt`, `audit_logs.created_at`...) lấy từ đồng hồ của ứng dụng (`src/common/clock.ts`), không lấy từ `now()` của PostgreSQL. `audit_logs` có trigger chặn UPDATE/DELETE; mọi thay đổi ở trên đều ghi audit trong cùng transaction.
 
