@@ -513,3 +513,23 @@ Xem bình luận bàn giao trên CWRM-33 (SHA cuối, danh sách file, delta so 
 
 - `redocly lint` 2.84.0 (recommended): hợp lệ, 3 cảnh báo, giống baseline.
 - Build đối chiếu: PR #13 `6ab05f8`. lint, typecheck, build đạt; unit 41/41, e2e 4/4, `test:int` 56/56 với PostgreSQL 17. Ca mới cho C34-05.1/05.2 chạy trên mã `05fe230` trả 200 thay vì 400 (tái hiện FAIL của Ban), chạy trên `6ab05f8` đạt.
+### Bổ sung theo PM #10268 (01/12/2026): giới hạn độ dài C34-08
+
+PM giữ hai giới hạn build đang có và yêu cầu ghi vào contract (C34-08.1–08.5), chấp nhận nội dung 37 quy tắc tại `cd4e5cc` và cho chuẩn bị phát hành `0.3.5-draft` (C34-09.1, C34-09.3). Điểm lệch `description` nêu ở mục trên đã xử lý. Mục đó còn thiếu giới hạn `reason`; Ban (CWRM-34 #10259) và Hiệp (#10264) đã phát hiện.
+
+| Quy tắc | Contract | Build PR #13 |
+|---|---|---|
+| C34-08.1 `description` tối đa 10000 ký tự, tạo và sửa | `maxLength: 10000` và mô tả ở `TaskCreateRequest.description`, `TaskPatchRequest.description` (giữ `nullable` ở PATCH) | Đã có `CharacterLength(0, 10000)`, không trim. Swagger thêm `maxLength` ở `571dcbd`. |
+| C34-08.2 `reason` tối đa 2000 ký tự sau trim | `maxLength: 2000`, giữ `minLength: 1`; mô tả ghi rõ backend trim rồi mới đếm | Đã có `trim` + `CharacterLength(1, 2000)`. Swagger thêm `minLength`/`maxLength` ở `571dcbd`. |
+| C34-08.3 vượt giới hạn trả 400 theo trường | Mô tả hai trường | `VALIDATION_ERROR`, `details.fields.description` / `details.fields.reason` |
+| C34-08.4 không cắt chuỗi, không đổi dữ liệu, không ghi audit | Mô tả hai trường | Validation chạy trước service. Ca `test:int` mới kiểm cả hai biên. |
+| C34-08.5 đồng bộ OpenAPI, README, Review Log, frontend | File này và `openapi.yaml` | README mục 8. Frontend PR #14 `cdb31a2` đã chặn đúng 10000/2000 (Hiệp #10264), không cần sửa. |
+
+**Cách đếm độ dài:** backend đếm theo code point (`Array.from(value).length`), cùng cách tính với `maxLength` của JSON Schema. Ca test dùng 10000 emoji (20000 đơn vị UTF-16) vẫn được nhận.
+
+**Trim của `reason`:** `minLength`/`maxLength` trong OpenAPI áp lên chuỗi gửi lên, còn backend đếm sau khi bỏ khoảng trắng hai đầu. Chuỗi nào đạt khai báo contract thì backend đều nhận. Ngược lại, backend còn nhận chuỗi dài hơn 2000 nếu phần dư chỉ là khoảng trắng hai đầu, và từ chối chuỗi chỉ có khoảng trắng dù đạt `minLength: 1`. Mô tả trường ghi rõ cả hai điểm. Đây là cách `title` (`minLength: 1`, `maxLength: 200`, có trim) đã khai từ 0.3.4-draft.
+
+**Minh chứng bổ sung:**
+
+- `redocly lint` 2.84.0 (recommended): hợp lệ, 3 cảnh báo, giống baseline.
+- Build PR #13 `571dcbd`: chỉ thêm metadata Swagger, README và một ca `test:int`; validation runtime không đổi so với `6ab05f8` mà Ban đã retest. lint, typecheck, build đạt; unit 41/41, e2e 4/4, `test:int` 57/57. Ca mới kiểm `description` 10000 đạt / 10001 trả 400 khi tạo và sửa, `reason` 2001 trả 400 và 2000 (kèm khoảng trắng hai đầu) đạt. Ở mọi ca bị từ chối, task không đổi version và audit chỉ có `TASK_CREATED`.
