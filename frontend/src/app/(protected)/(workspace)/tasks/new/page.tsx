@@ -74,30 +74,33 @@ export default async function NewTaskPage() {
             <div className="p-3 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-100 dark:border-sky-900/50">
               <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300 font-bold mb-1">
                 <CheckSquare size={15} />
-                <span>Quy tắc duy nhất 01 Accountable (A)</span>
+                <span>Một người phê duyệt (A)</span>
               </div>
               <p className="m-0">
-                Mỗi công việc luôn có duy nhất một <strong>Accountable (A)</strong> chịu trách nhiệm cao nhất, có quyền nghiệm thu hoặc yêu cầu sửa đổi. A phải là Manager ACTIVE của workspace và thành viên ACTIVE của nhóm phụ trách.
+                Mỗi công việc có một <strong>người phê duyệt (A)</strong> để nghiệm thu hoặc yêu cầu sửa đổi.
+                Người này phải là Manager đang hoạt động trong workspace và trong nhóm phụ trách.
               </p>
             </div>
 
             <div className="p-3 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50">
               <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300 font-bold mb-1">
                 <Users size={15} />
-                <span>Quyền thực hiện (R) phát sinh</span>
+                <span>Người thực hiện (R)</span>
               </div>
               <p className="m-0">
-                Vai trò <strong>Responsible (R)</strong> chỉ được xác lập khi thành viên nhận lời mời trực tiếp (Direct) hoặc được Quản lý phê duyệt nhận việc (Open Work). Tạo task chưa gán R ngay lập tức.
+                <strong>Người thực hiện (R)</strong> được xác định khi thành viên chấp nhận đề nghị giao việc
+                hoặc được duyệt nhận việc tự do. Công việc mới chưa có người thực hiện.
               </p>
             </div>
 
             <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-100 dark:border-amber-900/50">
               <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-bold mb-1">
                 <ShieldAlert size={15} />
-                <span>Kiểm soát hạn chót (Fixed vs Flexible)</span>
+                <span>Điều chỉnh hạn hoàn thành</span>
               </div>
               <p className="m-0">
-                Hạn <strong>Cố định (Fixed)</strong> yêu cầu bắt buộc ghi rõ lý do khi điều chỉnh thời hạn hoặc đổi loại hạn ở lần cập nhật tiếp theo. Hạn <strong>Linh hoạt (Flexible)</strong> có thể điều chỉnh theo tiến độ thực tế.
+                Cần ghi lý do khi <strong>đổi loại hạn theo cả hai chiều</strong> hoặc đổi thời điểm của hạn
+                Cố định. Chỉ đổi thời điểm của hạn Linh hoạt thì không cần lý do.
               </p>
             </div>
           </div>

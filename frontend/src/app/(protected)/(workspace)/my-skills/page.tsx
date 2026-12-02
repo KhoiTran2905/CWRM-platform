@@ -9,7 +9,7 @@ export default function MySkillsPage() {
     <TeamPage
       eyebrow="Tổ chức / Kỹ năng của tôi"
       title="Kỹ năng của tôi"
-      description="Tự cập nhật tập kỹ năng trong workspace. Tập rỗng vẫn hợp lệ; kỹ năng không phải quyền hệ thống."
+      description="Chọn kỹ năng của bạn trong workspace. Bạn có thể bỏ chọn tất cả nếu chưa có kỹ năng phù hợp."
     >
       <div className="team-page-stack">
         <TeamInfoNote>

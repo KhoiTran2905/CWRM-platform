@@ -315,7 +315,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ref={searchInputRef}
                 type="search"
                 className="topbar-search-input"
-                placeholder="Nhập ID công việc (UUID) để mở trực tiếp"
+                placeholder="Mã công việc (UUID)"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 aria-label="Mở công việc theo ID"

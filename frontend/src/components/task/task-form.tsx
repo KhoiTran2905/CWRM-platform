@@ -186,6 +186,9 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
         next.requiredPeople = ["Số người cần phải là số nguyên từ 1 trở lên."];
       }
     }
+    if (Array.from(description).length > 10000) {
+      next.description = ["Mô tả không được vượt quá 10.000 ký tự."];
+    }
     if (effort && !/^\d+(\.\d{1,2})?$/.test(effort)) {
       next.effortEstimateHours = [
         "Ước lượng phải là số không âm, tối đa 2 chữ số thập phân.",
@@ -199,8 +202,13 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
       const timeChanged = deadlineIso !== initialDeadlineIso;
       const needsReason =
         typeChanged || (timeChanged && (initialDeadlineType === "FIXED" || deadlineType === "FIXED"));
-      if (needsReason && !reason.trim()) {
+      const trimmedReason = reason.trim();
+      if (needsReason && !trimmedReason) {
         next.reason = ["Nhập lý do khi đổi loại hạn hoặc đổi thời điểm hạn Cố định."];
+      } else if (trimmedReason && Array.from(trimmedReason).length > 2000) {
+        next.reason = [
+          "Lý do không được vượt quá 2.000 ký tự (không tính khoảng trắng đầu và cuối).",
+        ];
       }
     }
     return next;
@@ -252,9 +260,8 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
           <div>
             <strong>Công việc mới bắt đầu ở trạng thái Chờ thực hiện</strong>
             <p>
-              Hệ thống luôn tạo task với tiến độ 0% và đúng một người phê duyệt (A). Luồng
-              giao việc/nhận việc được xử lý ở màn hình riêng; biểu mẫu này chỉ lưu hình
-              thức nhận việc.
+              Tiến độ ban đầu là 0%. Chọn nhóm, người phê duyệt (A) và hình thức nhận việc;
+              việc phân công người thực hiện được xử lý sau khi tạo công việc.
             </p>
           </div>
         </div>
@@ -351,7 +358,7 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
                       ? "Không tải được danh sách Manager của nhóm"
                       : managers.length
                         ? "Chọn người phê duyệt"
-                        : "Nhóm chưa có Manager ACTIVE"}
+                        : "Nhóm chưa có Manager đang hoạt động"}
                 </option>
                 {managers.map((manager) => (
                   <option value={manager.userId} key={`${manager.teamId}-${manager.userId}`}>
@@ -366,11 +373,11 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
                 </p>
               ) : teamId && managers.length === 0 ? (
                 <p className="field-hint-error">
-                  Nhóm này hiện chưa có Manager đang hoạt động (ACTIVE) để chọn làm người phê duyệt.
+                  Nhóm này chưa có Manager đang hoạt động để chọn làm người phê duyệt.
                 </p>
               ) : (
                 <span className="field-hint">
-                  A phải là Manager ACTIVE của workspace và thành viên ACTIVE của nhóm.
+                  Người phê duyệt phải là Manager đang hoạt động trong workspace và trong nhóm phụ trách.
                 </span>
               )}
             </label>
@@ -392,7 +399,7 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
             <span className="field-hint">
               {deadlineIso
                 ? `Đã chọn: ${formatDateTimeVn(deadlineIso)}`
-                : "Chọn ngày và giờ theo giờ Việt Nam (Asia/Ho_Chi_Minh)."}
+                : "Chọn ngày và giờ theo giờ Việt Nam."}
             </span>
           </label>
 
@@ -522,16 +529,21 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
 
           <label className="field field-wide">
             Mô tả công việc
+            <input type="hidden" name="descriptionJson" value={JSON.stringify(description)} />
             <textarea
               name="description"
               rows={4}
-              maxLength={10000}
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                clearLocal("description");
+              }}
+              aria-invalid={Boolean(fieldErrors("description"))}
               placeholder="Mô tả kết quả đầu ra cần đạt để người phê duyệt (A) nghiệm thu."
               disabled={pending}
             />
-            <span className="field-hint">Tối đa 10.000 ký tự.</span>
+            <FieldErrors messages={fieldErrors("description")} />
+            <span className="field-hint">Mô tả tối đa 10.000 ký tự.</span>
           </label>
         </div>
       </div>
@@ -543,7 +555,7 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
           <span className="step-number">2</span>
           <div>
             <h2>Yêu cầu chuyên môn</h2>
-            <p>Role và skill chỉ để tham khảo mức phù hợp, không cấp quyền hệ thống.</p>
+            <p>Vai trò chuyên môn và kỹ năng giúp đánh giá mức phù hợp với công việc.</p>
           </div>
         </div>
 
@@ -683,21 +695,22 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
                   </div>
                   <label className="field">
                     Lý do điều chỉnh{needsReason ? " (bắt buộc)" : " (không bắt buộc lần này)"}
+                    <input type="hidden" name="reasonJson" value={JSON.stringify(reason)} />
                     <textarea
                       name="reason"
                       rows={3}
-                      maxLength={2000}
                       value={reason}
                       onChange={(event) => {
                         setReason(event.target.value);
                         clearLocal("reason");
                       }}
+                      aria-invalid={Boolean(fieldErrors("reason"))}
                       placeholder="Ghi rõ lý do điều chỉnh hạn hoàn thành hoặc loại hạn."
                       disabled={pending}
                     />
                     <FieldErrors messages={fieldErrors("reason")} />
                     <span className="field-hint">
-                      {hintParts.join(" ") || "Chưa có thay đổi hạn nào cần giải trình."}
+                      {hintParts.join(" ") || "Chưa có thay đổi hạn nào cần giải trình."} Lý do tối đa 2.000 ký tự, không tính khoảng trắng đầu và cuối.
                     </span>
                   </label>
                 </div>

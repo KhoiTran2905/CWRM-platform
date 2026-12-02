@@ -141,7 +141,7 @@ function SkillEditorForm({
       <div className="team-skill-toolbar">
         <div>
           <p className="eyebrow">TẬP KỸ NĂNG CỦA TÔI</p>
-          <h2>Nhãn năng lực, không phải quyền hệ thống</h2>
+          <h2>Chọn kỹ năng của bạn</h2>
         </div>
         <div className="team-skill-count">
           <TeamPill tone={selected.length === 0 ? "neutral" : "info"}>{selected.length} kỹ năng</TeamPill>
@@ -214,7 +214,7 @@ function SkillEditorForm({
 
       <div className="team-skill-footer">
         <p className="helper-note">
-          Tập rỗng vẫn hợp lệ: bạn có thể bỏ chọn tất cả nếu hiện chưa có kỹ năng phù hợp.
+          Kỹ năng mô tả chuyên môn của bạn, không thay đổi quyền truy cập.
         </p>
         <button
           type="button"
