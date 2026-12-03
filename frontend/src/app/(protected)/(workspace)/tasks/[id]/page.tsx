@@ -116,11 +116,6 @@ export default async function TaskDetailPage({
         <PageHeading
           eyebrow={task.teamName}
           title={task.title}
-          description={
-            task.description
-              ? task.description
-              : "Công việc trong không gian dự án theo chuẩn quản trị RACI."
-          }
           action={
             <div className="button-row">
               <Link className="button button-secondary" href="/tasks">
