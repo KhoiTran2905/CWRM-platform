@@ -1,8 +1,10 @@
 openapi: 3.0.3
 info:
   title: CWRM API
-  version: 0.3.3-draft
+  version: 0.3.4-draft
   description: |
+    Trạng thái phiên bản: 0.3.4-draft được PM nghiệm thu nội dung ngày 30/11/2026 (CWRM-33 #10245, C33-05.1) trong phạm vi P-01–P-03 và C33-01–C33-04; trở thành baseline khi PR #10 được merge vào main theo quyết định merge riêng của PM (C33-05.3). Nghiệm thu contract không phải nghiệm thu implementation. Guard R khi gỡ hoặc vô hiệu hóa membership còn Pending theo WP-024A/B và WP-026. Các bổ sung contract Task CRUD theo CWRM-34 #10233 thuộc revision 0.3.5-draft, không nằm trong bản này (C33-05.4).
+
     REST contract CWRM MVP theo Scope v0.2 Final (14/11/2026) kèm Clarification FINAL-01..08 (PM duyệt 15/11/2026), thay cho Scope v0.1. Enum dùng UPPER_SNAKE_CASE; API dùng camelCase; DB dùng snake_case. Scope gồm S01–S12 và rule R01–R13. Rule Set v0.2 dùng ruleVersion 2.0.0; snapshot cũ giữ ruleVersion cũ.
     Manager và Member là hai quyền hệ thống. Main Role theo Team, Task Role theo Assignment, Skill do Member khai; các nhãn chuyên môn không cấp quyền. Task status, Assignment status, Request status, confirmation milestone và coverage là các trạng thái riêng. Mọi timestamp là UTC ISO-8601; ghi có expectedVersion; list dùng page/pageSize. Phong bì lỗi thống nhất { error: { code, message, details } }.
 
@@ -11,10 +13,10 @@ info:
     |---|---|
     | PUBLIC | Không cần token. |
     | AUTHENTICATED | Có JWT hợp lệ. |
-    | SELF | Chỉ tài nguyên thuộc caller trong JWT; không nhận userId để thao tác thay người khác. |
+    | SELF | Chỉ tài nguyên thuộc caller trong JWT; không nhận userId để thao tác thay người khác. Với đường dẫn có workspaceId, caller không có membership ACTIVE nhận 404 NOT_FOUND. Lời mời của tài khoản khác trả 404 NOT_FOUND như lời mời không tồn tại. |
     | WORKSPACE_MEMBER | Membership ACTIVE trong workspace; Member chỉ nhận dữ liệu team được phép. Người gọi không có membership ACTIVE (kể cả INACTIVE) nhận 404 NOT_FOUND giống workspace không tồn tại, để không lộ ID. |
-    | WORKSPACE_MANAGER | Manager ACTIVE trong workspace chứa tài nguyên. Không có membership ACTIVE trả 404 NOT_FOUND; Member ACTIVE trả 403 FORBIDDEN. |
-    | TEAM_ACCESS | Manager workspace chứa team hoặc thành viên ACTIVE của team. |
+    | WORKSPACE_MANAGER | Manager ACTIVE trong workspace chứa tài nguyên. Không có membership ACTIVE trả 404 NOT_FOUND; Member ACTIVE nhìn thấy tài nguyên trả 403 FORBIDDEN. Với tài nguyên của team (/teams/{teamId}...), Member ACTIVE không phải thành viên ACTIVE của team đó nhận 404 NOT_FOUND như TEAM_ACCESS không đạt (C33-02.1). |
+    | TEAM_ACCESS | Manager workspace chứa team hoặc thành viên ACTIVE của team. Không đạt trả 404 NOT_FOUND giống team không tồn tại. |
     | TASK_ACCESS | Manager workspace chứa task hoặc thành viên ACTIVE của team chứa task. Member ngoài team không gọi GET task. |
     | TASK_RESPONSIBLE | R có assignment ACCEPTED chưa kết thúc trên task. |
     | TASK_ACCOUNTABLE | A hiện hành của task. |
@@ -26,11 +28,11 @@ info:
     |---|---|---|
     | 400 | VALIDATION_ERROR | Body, query hoặc path sai cấu trúc/miền. |
     | 401 | UNAUTHENTICATED | Thiếu JWT hoặc JWT không hợp lệ/hết hạn. |
-    | 403 | FORBIDDEN | Không có quyền. |
-    | 404 | NOT_FOUND | Không tìm thấy tài nguyên trong phạm vi được phép. |
+    | 403 | FORBIDDEN | Nhìn thấy tài nguyên nhưng không có quyền thao tác. |
+    | 404 | NOT_FOUND | Tài nguyên không tồn tại hoặc nằm ngoài phạm vi caller được phép thấy; không lộ tài nguyên có tồn tại hay không. |
     | 409 | VERSION_CONFLICT | expectedVersion cũ. |
     | 409 | CAPACITY_EXCEEDED | Thao tác đồng thời tranh chỗ hoặc vượt requiredPeople. |
-    | 409 | UNIQUE_CONFLICT | Trùng dữ liệu duy nhất, gồm replacement đang chờ. |
+    | 409 | UNIQUE_CONFLICT | Trùng dữ liệu duy nhất, gồm replacement đang chờ và tên Team/Role/Skill trùng trong cùng workspace (không phân biệt hoa thường). Xóa Role/Skill còn được tham chiếu trả details.reason=IN_USE kèm số tham chiếu. |
     | 409 | OPEN_WORK_TEMPORARILY_FULL | Hết suất tạm thời do lời mời chờ xác nhận. |
     | 409 | AI_TURN_IN_PROGRESS | Thread đang có lượt xử lý. |
     | 409 | AI_CONTEXT_CHANGED | Task version hoặc snapshot hiện hành đổi trong lúc provider xử lý. |
@@ -52,6 +54,7 @@ info:
     | 422 | EFFORT_ALLOCATION_EXCEEDED | Tổng effort allocation vượt Task estimate. |
     | 422 | WORK_UPDATE_DUPLICATE | Nội dung trùng Work Update gần nhất của tác giả trên task. |
     | 422 | AI_CONTEXT_UNAVAILABLE | Không dựng được context AI hợp lệ; provider không được gọi. |
+    | 422 | FILTER_NOT_AVAILABLE | P-02/P-03 của 0.3.4-draft (EST-03; PM duyệt thiết kế 26/11/2026, nghiệm thu contract 30/11/2026): `GET /tasks` hoặc `GET /dashboard/manager` có bộ lọc mà module nguồn chưa triển khai; details.unsupportedFilters liệt kê tên các bộ lọc đó, schema FilterNotAvailableError. |
     | 422 | RISK_INPUT_INVALID | Chỉ input bắt buộc thiếu hoặc sai miền, ví dụ deadline/progress; details là danh sách field/problem. Thiếu capacity hoặc remaining effort là gap trong snapshot PARTIAL, không phải lỗi input. |
     | 500 | INTERNAL_ERROR | Lỗi hệ thống không dự kiến. |
     | 502 | AI_PROVIDER_ERROR | Gemini/provider trả lỗi. |
@@ -244,7 +247,7 @@ paths:
       operationId: listWorkspaceMembers
       tags: [Workspace]
       summary: Liệt kê thành viên workspace
-      description: Quyền WORKSPACE_MANAGER; liệt kê membership và nhãn role/skill trong workspace.
+      description: Quyền WORKSPACE_MANAGER; liệt kê membership và tập skill trong workspace. Main Role xem theo team qua GET /teams/{teamId}/members.
       x-permission: WORKSPACE_MANAGER
       responses:
         '200': {description: Membership phân trang, content: {application/json: {schema: {$ref: '#/components/schemas/MembershipPage'}}}}
@@ -260,11 +263,11 @@ paths:
     get:
       operationId: getWorkspaceMembership
       tags: [Workspace]
-      summary: Xem membership và nhãn role/skill của một thành viên
-      description: Quyền SELF hoặc WORKSPACE_MANAGER; MEMBER chỉ xem membership và nhãn role/skill của chính mình, MANAGER xem mọi thành viên trong workspace.
+      summary: Xem membership và tập skill của một thành viên
+      description: Quyền SELF hoặc WORKSPACE_MANAGER; MEMBER chỉ xem membership và tập skill của chính mình (kèm skillsVersion để gọi PUT my-skills), MANAGER xem mọi thành viên trong workspace.
       x-permission: [SELF, WORKSPACE_MANAGER]
       responses:
-        '200': {description: Membership và danh sách nhãn, content: {application/json: {schema: {$ref: '#/components/schemas/WorkspaceMembership'}}}}
+        '200': {description: Membership và tập skill, content: {application/json: {schema: {$ref: '#/components/schemas/WorkspaceMembership'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -274,7 +277,7 @@ paths:
       operationId: updateWorkspaceMembership
       tags: [Workspace]
       summary: Đổi quyền hoặc trạng thái membership
-      description: Quyền WORKSPACE_MANAGER; đổi Manager cuối thành MEMBER hoặc INACTIVE trả 422 LAST_MANAGER_REQUIRED; không làm mất A/R cần xử lý.
+      description: Quyền WORKSPACE_MANAGER; đổi Manager ACTIVE cuối thành MEMBER hoặc INACTIVE trả 422 LAST_MANAGER_REQUIRED, kể cả khi hai request chạy đồng thời. Hạ quyền hoặc vô hiệu hóa Manager đang là A của task chưa DONE trả 422 RESPONSIBILITY_REQUIRED; server không tự chuyển A, không kết thúc assignment. Chuyển INACTIVE thì mọi team membership của người đó trong workspace cũng chuyển INACTIVE, cùng transaction với audit (C33-02.2, C33-02.3). Guard R (Scope §3.3, task chưa DONE không được mất R Accepted cuối) áp dụng cho việc chuyển INACTIVE giống removeWorkspaceMembership — nếu người đó là R Accepted cuối của task chưa DONE trong workspace thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì. Hạ MANAGER thành MEMBER không làm mất R nên không qua guard R, chỉ qua guard Manager cuối và guard A. Guard R kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026). Gửi đúng role/status đang có là no-op, trả 200 và không ghi audit.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MembershipPatchRequest'}}}}
       responses:
@@ -291,7 +294,7 @@ paths:
       operationId: removeWorkspaceMembership
       tags: [Workspace]
       summary: Gỡ thành viên workspace
-      description: Quyền WORKSPACE_MANAGER; chỉ khi không còn trách nhiệm A/R cần xử lý và không gỡ hoặc vô hiệu hóa Manager cuối. Membership chuyển INACTIVE, lịch sử được giữ.
+      description: Quyền WORKSPACE_MANAGER; gỡ Manager ACTIVE cuối trả 422 LAST_MANAGER_REQUIRED, gỡ Manager đang là A của task chưa DONE trả 422 RESPONSIBILITY_REQUIRED. Membership workspace và mọi team membership của người đó trong workspace chuyển INACTIVE, cùng transaction với audit; lịch sử task, assignment, membership và audit được giữ, workspace khác không bị ảnh hưởng. Tham gia lại workspace (Accept lời mời mới) không tự khôi phục team cũ; Manager thêm lại team và đặt lại Main Role (C33-02.2). Guard R (Scope §3.3) — nếu người đó là R Accepted cuối của task chưa DONE trong workspace thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì; guard kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026).
       x-permission: WORKSPACE_MANAGER
       responses:
         '204': {description: Membership đã gỡ}
@@ -343,7 +346,7 @@ paths:
       operationId: listMyWorkspaceInvitations
       tags: [Workspace]
       summary: Liệt kê lời mời gửi tới tôi
-      description: Quyền SELF; chỉ trả lời mời của account trong JWT, không gửi email.
+      description: Quyền SELF; chỉ trả lời mời của account trong JWT, gồm mọi trạng thái PENDING/ACCEPTED/DECLINED, mới nhất trước (createdAt giảm dần, cùng thời điểm thì theo id) để phân trang ổn định. Chỉ lời mời trong ứng dụng; không gửi email, không có hạn dùng (C33-03.3).
       x-permission: SELF
       parameters:
         - {$ref: '#/components/parameters/Page'}
@@ -360,7 +363,7 @@ paths:
       operationId: acceptWorkspaceInvitation
       tags: [Workspace]
       summary: Chấp nhận lời mời
-      description: Quyền SELF; chỉ tài khoản được mời mới được Accept.
+      description: Quyền SELF; chỉ tài khoản được mời mới được Accept, lời mời của người khác trả 404. Chỉ lời mời PENDING được Accept; lời mời đã ACCEPTED/DECLINED trả 422 INVALID_STATE_TRANSITION (kể cả lần Accept thứ hai) và không đổi dữ liệu. Accept tạo membership MEMBER ACTIVE, hoặc kích hoạt lại membership INACTIVE cũ với quyền MEMBER, cùng transaction với việc đóng lời mời và audit; không khôi phục team cũ (C33-01.2, C33-03.3).
       x-permission: SELF
       responses:
         '200': {description: Membership đã tham gia, content: {application/json: {schema: {$ref: '#/components/schemas/WorkspaceMembership'}}}}
@@ -368,6 +371,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /workspace-invitations/{invitationId}/decline:
@@ -377,7 +381,7 @@ paths:
       operationId: declineWorkspaceInvitation
       tags: [Workspace]
       summary: Từ chối lời mời
-      description: Quyền SELF; chỉ tài khoản được mời mới được Decline.
+      description: Quyền SELF; chỉ tài khoản được mời mới được Decline, lời mời của người khác trả 404. Chỉ lời mời PENDING được Decline; lời mời đã ACCEPTED/DECLINED trả 422 INVALID_STATE_TRANSITION (kể cả lần Decline thứ hai) và không đổi dữ liệu (C33-01.2).
       x-permission: SELF
       responses:
         '200': {description: Invitation DECLINED, content: {application/json: {schema: {$ref: '#/components/schemas/WorkspaceInvitation'}}}}
@@ -385,6 +389,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /workspaces/{workspaceId}/teams:
@@ -410,7 +415,7 @@ paths:
       operationId: createTeam
       tags: [Team]
       summary: Tạo team
-      description: Quyền WORKSPACE_MANAGER.
+      description: Quyền WORKSPACE_MANAGER. Tên trùng trong cùng workspace (không phân biệt hoa thường) trả 409 UNIQUE_CONFLICT.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamCreateRequest'}}}}
       responses:
@@ -442,7 +447,7 @@ paths:
       operationId: updateTeam
       tags: [Team]
       summary: Sửa tên team
-      description: Quyền WORKSPACE_MANAGER.
+      description: Quyền WORKSPACE_MANAGER. Tên trùng với team khác trong cùng workspace (không phân biệt hoa thường) trả 409 UNIQUE_CONFLICT và giữ nguyên dữ liệu; workspace khác được trùng tên. Gửi đúng tên đang có là no-op (C33-01.1).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamPatchRequest'}}}}
       responses:
@@ -451,6 +456,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /teams/{teamId}/members:
@@ -476,7 +482,7 @@ paths:
       operationId: addTeamMember
       tags: [Team]
       summary: Thêm thành viên vào team
-      description: Quyền WORKSPACE_MANAGER; tài khoản phải là thành viên workspace.
+      description: Quyền WORKSPACE_MANAGER; userId phải là thành viên ACTIVE của workspace chứa team, nếu không trả 400 VALIDATION_ERROR với details.fields.userId (C33-01.3). Người đã là thành viên ACTIVE của team trả 409 UNIQUE_CONFLICT. Thêm lại người từng rời team thì kích hoạt lại membership cũ với mainRoleId null; Manager đặt lại Main Role qua PATCH (C33-02.2).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMemberCreateRequest'}}}}
       responses:
@@ -497,7 +503,7 @@ paths:
       operationId: removeTeamMember
       tags: [Team]
       summary: Gỡ thành viên khỏi team
-      description: Quyền WORKSPACE_MANAGER; chặn nếu làm task chưa Done mất A/R cần thiết. Membership team chuyển INACTIVE, lịch sử được giữ.
+      description: Quyền WORKSPACE_MANAGER; gỡ người đang là A của task chưa DONE thuộc team này trả 422 RESPONSIBILITY_REQUIRED (C33-02.3). Membership team chuyển INACTIVE, cùng transaction với audit, lịch sử được giữ. Guard R (Scope §3.3) — nếu người đó là R Accepted cuối của task chưa DONE thuộc team này thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì; guard kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026).
       x-permission: WORKSPACE_MANAGER
       responses:
         '204': {description: Đã gỡ thành viên}
@@ -514,6 +520,7 @@ paths:
       summary: Đặt Main Role cho thành viên team
       description: |
         Quyền WORKSPACE_MANAGER. Đặt mainRoleId thuộc cùng workspace cho membership của thành viên trong team này; gửi null để bỏ Main Role. expectedVersion là version membership. Thay đổi được ghi audit và không đổi assignment hiện có.
+        Thứ tự kiểm (C33-03.2): quyền, rồi request (mainRoleId không thuộc workspace trả 400 VALIDATION_ERROR với details.fields.mainRoleId), rồi expectedVersion (version cũ trả 409 VERSION_CONFLICT kể cả khi payload giống hiện tại), sau cùng mới xét no-op. Gửi đúng Main Role đang có với version đúng là no-op: trả 200, giữ version, không ghi audit. Thay đổi thật tăng version đúng 1, cùng transaction với audit. Main Role không đổi quyền hệ thống, Task Role, assignment/RACI hay điều kiện Open Work.
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -559,7 +566,7 @@ paths:
       operationId: createRole
       tags: [Team]
       summary: Tạo role chuyên môn
-      description: Quyền WORKSPACE_MANAGER.
+      description: Quyền WORKSPACE_MANAGER. Tên trùng trong cùng workspace (không phân biệt hoa thường) trả 409 UNIQUE_CONFLICT.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LabelCreateRequest'}}}}
       responses:
@@ -578,7 +585,7 @@ paths:
       operationId: updateRole
       tags: [Team]
       summary: Sửa role chuyên môn
-      description: Quyền WORKSPACE_MANAGER; không đổi role/eligibility của assignment đã nhận.
+      description: Quyền WORKSPACE_MANAGER; không đổi role/eligibility của assignment đã nhận. Tên trùng với role khác trong cùng workspace (không phân biệt hoa thường) trả 409 UNIQUE_CONFLICT và giữ nguyên dữ liệu (C33-01.1).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LabelPatchRequest'}}}}
       responses:
@@ -587,13 +594,14 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
     delete:
       operationId: deleteRole
       tags: [Team]
       summary: Xóa role không còn được tham chiếu
-      description: Quyền WORKSPACE_MANAGER; task DONE vẫn chỉ đọc; xung đột nếu role đang được task/member sử dụng.
+      description: Quyền WORKSPACE_MANAGER; task DONE vẫn chỉ đọc. Role còn được tham chiếu (Main Role của team membership, yêu cầu role của task, Task Role của assignment) trả 409 UNIQUE_CONFLICT với details.reason=IN_USE và số tham chiếu; không xóa dây chuyền, không mất lịch sử (C33-01.4).
       x-permission: WORKSPACE_MANAGER
       responses:
         '204': {description: Role đã xóa}
@@ -626,7 +634,7 @@ paths:
       operationId: createSkill
       tags: [Team]
       summary: Tạo skill
-      description: Quyền WORKSPACE_MANAGER.
+      description: Quyền WORKSPACE_MANAGER. Tên trùng trong cùng workspace (không phân biệt hoa thường) trả 409 UNIQUE_CONFLICT.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LabelCreateRequest'}}}}
       responses:
@@ -645,7 +653,7 @@ paths:
       operationId: updateSkill
       tags: [Team]
       summary: Sửa skill
-      description: Quyền WORKSPACE_MANAGER; không tự hủy assignment Accepted.
+      description: Quyền WORKSPACE_MANAGER; không tự hủy assignment Accepted. Tên trùng với skill khác trong cùng workspace (không phân biệt hoa thường) trả 409 UNIQUE_CONFLICT và giữ nguyên dữ liệu (C33-01.1).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LabelPatchRequest'}}}}
       responses:
@@ -654,13 +662,14 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
     delete:
       operationId: deleteSkill
       tags: [Team]
       summary: Xóa skill không còn được tham chiếu
-      description: Quyền WORKSPACE_MANAGER; xung đột nếu skill đang được task/member sử dụng.
+      description: Quyền WORKSPACE_MANAGER. Skill còn được tham chiếu (skill Member đã khai, yêu cầu skill của task) trả 409 UNIQUE_CONFLICT với details.reason=IN_USE và số tham chiếu; không xóa dây chuyền, không mất lịch sử (C33-01.4).
       x-permission: WORKSPACE_MANAGER
       responses:
         '204': {description: Skill đã xóa}
@@ -679,6 +688,7 @@ paths:
       summary: Tự khai toàn bộ skill của tôi
       description: |
         Quyền SELF; caller phải là thành viên ACTIVE của workspace. Thay toàn bộ tập skill của chính Member, không nhận userId và Manager không sửa thay. Task requiredSkillIds chỉ dùng để hiển thị mức phù hợp, không gate Open Work.
+        Version thuộc cả tập skill (WorkspaceMembership.skillsVersion) và bắt đầu từ 1, kể cả khi Member chưa khai skill nào. skillIds rỗng là hợp lệ và xóa hết skill. skillIds có phần tử không thuộc workspace trả 400 VALIDATION_ERROR với details.unknownSkillIds, không ghi một phần (C33-01.3). expectedVersion khác version hiện tại trả 409 VERSION_CONFLICT, tập skill giữ nguyên. Gửi đúng tập đang có là no-op: trả 200 với version hiện tại, không tăng version. Mỗi lần tập skill thay đổi thật, version tăng đúng 1 trong cùng transaction với việc ghi member_skills.
       x-permission: SELF
       requestBody:
         required: true
@@ -688,15 +698,16 @@ paths:
               $ref: '#/components/schemas/MySkillsRequest'
       responses:
         '200':
-          description: Tập skill do caller khai báo
+          description: Tập skill sau khi ghi và version hiện tại
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LabelSet'
+                $ref: '#/components/schemas/MySkillSet'
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
@@ -788,7 +799,9 @@ paths:
       operationId: listTasks
       tags: [Task]
       summary: Liệt kê task theo phạm vi được phép
-      description: Quyền WORKSPACE_MEMBER; MANAGER xem mọi team trong workspace, MEMBER chỉ thấy task của team mình thuộc. Lọc theo teamId, status, priority, riskLevel, assignmentMode, openWorkState, accountableUserId, responsibleUserId, deadlineBefore và deadlineAfter. Danh sách Open Work lọc assignmentMode=OPEN_WORK cùng openWorkState=OPEN hoặc TEMPORARILY_FULL; hàng chờ review của A dùng status=REVIEW cùng accountableUserId.
+      description: |
+        Quyền WORKSPACE_MEMBER; MANAGER xem mọi team trong workspace, MEMBER chỉ thấy task của team mình thuộc. Lọc theo teamId, status, priority, riskLevel, assignmentMode, openWorkState, accountableUserId, responsibleUserId, deadlineBefore và deadlineAfter. Danh sách Open Work lọc assignmentMode=OPEN_WORK cùng openWorkState=OPEN hoặc TEMPORARILY_FULL; hàng chờ review của A dùng status=REVIEW cùng accountableUserId.
+        Quy tắc P-02 của 0.3.4-draft (EST-03; PM duyệt thiết kế ở CWRM-33 #10203, nghiệm thu contract ở #10245), áp dụng khi module nguồn chưa triển khai: riskLevel cần risk snapshot, responsibleUserId cần assignment ACCEPTED còn hiệu lực, openWorkState cần trạng thái Open Work. Khi query có bất kỳ bộ lọc nào trong số này mà module nguồn chưa có, trả 422 FILTER_NOT_AVAILABLE, kể cả khi đi cùng bộ lọc đã hỗ trợ; details.unsupportedFilters liệt kê đúng các bộ lọc đó, sắp theo tên. Server không bỏ qua bộ lọc, không trả 200 với items rỗng để che việc chưa hỗ trợ và không gán giá trị mặc định. Kiểm quyền workspace chạy trước: người không có membership ACTIVE vẫn nhận 404. Query chỉ gồm bộ lọc đã hỗ trợ mà không khớp task nào thì trả 200 với items rỗng. Khi module nguồn sẵn sàng, bộ lọc tương ứng chạy trên dữ liệu thật và không còn trả mã này.
       x-permission: WORKSPACE_MEMBER
       parameters:
         - {$ref: '#/components/parameters/WorkspaceIdQuery'}
@@ -806,8 +819,11 @@ paths:
         - {name: deadlineAfter, in: query, schema: {type: string, format: date-time}}
       responses:
         '200': {description: Danh sách task phân trang, content: {application/json: {schema: {$ref: '#/components/schemas/TaskPage'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/FilterNotAvailable'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
     post:
@@ -1580,7 +1596,9 @@ paths:
       operationId: getManagerDashboard
       tags: [Dashboard]
       summary: Dashboard risk của Manager
-      description: Quyền WORKSPACE_MANAGER; trả số task theo status/risk/coverage, danh sách R quá tải theo mốc R09, milestone READY chờ xác nhận, withdrawal và capacity chờ duyệt cùng danh sách task. Lọc bằng teamId, status, priority, riskLevel, assignmentMode, openWorkState, deadline và A/R.
+      description: |
+        Quyền WORKSPACE_MANAGER; trả số task theo status/risk/coverage, danh sách R quá tải theo mốc R09, milestone READY chờ xác nhận, withdrawal và capacity chờ duyệt cùng danh sách task. Lọc bằng teamId, status, priority, riskLevel, assignmentMode, openWorkState, deadline và A/R.
+        Quy tắc P-03 của 0.3.4-draft (PM duyệt thiết kế ở CWRM-33 #10203, nghiệm thu contract ở #10245) dùng chung nguyên tắc P-02 của listTasks: khi query có riskLevel, responsibleUserId hoặc openWorkState mà module nguồn chưa triển khai, cả request trả 422 FILTER_NOT_AVAILABLE, kể cả khi đi cùng bộ lọc đã hỗ trợ; details.unsupportedFilters liệt kê đúng các bộ lọc đó, sắp theo tên. Server không trả số đếm 0, risk LOW hay danh sách rỗng để che bộ lọc chưa hỗ trợ. Kiểm quyền WORKSPACE_MANAGER và validation query chạy trước: caller không đủ quyền vẫn nhận 401/403, giá trị query sai miền vẫn nhận 400. Bộ lọc đã hỗ trợ chạy trên dữ liệu thật và ngữ nghĩa các chỉ số giữ nguyên. Đây là đặc tả contract; dashboard được triển khai ở WP riêng, không thuộc WP-015A.
       x-permission: WORKSPACE_MANAGER
       parameters:
         - {$ref: '#/components/parameters/WorkspaceIdQuery'}
@@ -1598,8 +1616,10 @@ paths:
         - {name: deadlineAfter, in: query, schema: {type: string, format: date-time}}
       responses:
         '200': {description: Dashboard phân trang, content: {application/json: {schema: {$ref: '#/components/schemas/Dashboard'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/FilterNotAvailable'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /dashboard/my-work:
@@ -2229,7 +2249,7 @@ paths:
       operationId: declareMyCapacity
       tags: [Capacity]
       summary: Khai báo hoặc khai lại capacity tuần
-      description: Quyền SELF; khai lại đặt trạng thái PENDING_APPROVAL; capacity đã duyệt trước đó tiếp tục là đầu vào R09 đến khi Manager duyệt số mới.
+      description: Quyền SELF; caller không có membership ACTIVE của workspace nhận 404 (C33-02.1). declaredWeeklyHours từ 0 đến 168, tối đa 2 chữ số thập phân; sai miền trả 400, server không làm tròn. Lần đầu gửi expectedVersion=0; version lệch trả 409 VERSION_CONFLICT. Khai lại đặt trạng thái PENDING_APPROVAL; approvedWeeklyHours đã duyệt trước đó được giữ và tiếp tục là đầu vào R09 đến khi Manager duyệt số mới (C33-03.1).
       x-permission: SELF
       requestBody:
         required: true
@@ -2247,6 +2267,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
@@ -2281,7 +2302,7 @@ paths:
       operationId: approveMemberCapacity
       tags: [Capacity]
       summary: Duyệt capacity tuần của Member
-      description: Quyền WORKSPACE_MANAGER; approvedWeeklyHours nullable không được phép, có thể bằng 0. Ghi actor/time/audit và đánh giá lại task R09 của Member.
+      description: Quyền WORKSPACE_MANAGER; approvedWeeklyHours không được null, từ 0 đến 168, tối đa 2 chữ số thập phân; sai miền trả 400, server không làm tròn. Chỉ duyệt được khi Member đã khai và capacity đang PENDING_APPROVAL; chưa khai (NOT_DECLARED) hoặc đã APPROVED trả 422 INVALID_STATE_TRANSITION, không ghi thay đổi. expectedVersion lệch trả 409 VERSION_CONFLICT. Ghi actor/time/audit và đánh giá lại task R09 của Member. Số đã duyệt bằng 0 hoặc chưa có số đã duyệt thì R09 là NOT_EVALUATED, không chia cho 0 (C33-01.2, C33-03.1).
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -2301,6 +2322,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /risk-rules:
@@ -2479,6 +2501,17 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}
+    FilterNotAvailable:
+      description: P-02/P-03 của 0.3.4-draft (EST-03). Query của listTasks hoặc getManagerDashboard có bộ lọc mà module nguồn chưa triển khai; details.unsupportedFilters liệt kê tên các bộ lọc đó, sắp theo tên.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FilterNotAvailableError'}
+          example:
+            error:
+              code: FILTER_NOT_AVAILABLE
+              message: Một số bộ lọc chưa được hỗ trợ.
+              details:
+                unsupportedFilters: [openWorkState, riskLevel]
     RiskInputInvalid:
       description: |
         422 RISK_INPUT_INVALID chỉ dành cho input bắt buộc bị thiếu hoặc sai miền, ví dụ deadline hoặc progress; details là danh sách lỗi theo field, không có stack trace và không tạo snapshot. remainingEffortHours = 0 là hợp lệ, không tạo gap. remaining effort null tạo gap REMAINING_EFFORT_MISSING; capacity chưa khai/chưa duyệt/bằng 0 tạo gap CAPACITY_NOT_DECLARED/CAPACITY_NOT_APPROVED/CAPACITY_ZERO. Các gap này tạo snapshot evaluationCoverage=PARTIAL và các rule còn lại vẫn được đánh giá, không trả RISK_INPUT_INVALID.
@@ -2583,7 +2616,7 @@ components:
         name: {type: string, minLength: 1, maxLength: 160}
     WorkspaceMembership:
       type: object
-      required: [id, workspaceId, userId, role, status]
+      required: [id, workspaceId, userId, role, status, skillIds, skillsVersion]
       properties:
         id: {type: string, format: uuid}
         workspaceId: {type: string, format: uuid}
@@ -2591,8 +2624,8 @@ components:
         role: {type: string, enum: [MANAGER, MEMBER]}
         status: {type: string, enum: [ACTIVE, INACTIVE]}
         displayName: {type: string}
-        roleIds: {type: array, items: {type: string, format: uuid}}
-        skillIds: {type: array, items: {type: string, format: uuid}}
+        skillIds: {type: array, items: {type: string, format: uuid}, description: Tập skill do chính Member khai; Member chưa khai skill thì trả mảng rỗng. Main Role đọc qua TeamMembership.mainRoleId theo từng team.}
+        skillsVersion: {type: integer, minimum: 1, description: Version của cả tập skill; client gửi lại làm MySkillsRequest.expectedVersion.}
     MembershipPatchRequest:
       type: object
       anyOf:
@@ -2677,19 +2710,23 @@ components:
       type: object
       required: [skillIds, expectedVersion]
       properties:
-        skillIds: {type: array, uniqueItems: true, items: {type: string, format: uuid}}
-        expectedVersion: {type: integer, minimum: 1}
+        skillIds: {type: array, uniqueItems: true, minItems: 0, items: {type: string, format: uuid}, description: Tập rỗng là hợp lệ.}
+        expectedVersion: {type: integer, minimum: 1, description: WorkspaceMembership.skillsVersion mà client đang thấy.}
+    MySkillSet:
+      type: object
+      required: [skillIds, version]
+      properties:
+        skillIds: {type: array, items: {type: string, format: uuid}}
+        version: {type: integer, minimum: 1, description: Version hiện tại của tập skill sau request.}
+      example:
+        skillIds: []
+        version: 3
     WithdrawalRejectRequest:
       type: object
       required: [decisionReason, expectedVersion]
       properties:
         decisionReason: {type: string, minLength: 1}
         expectedVersion: {type: integer, minimum: 1}
-    LabelSet:
-      type: object
-      required: [labelIds]
-      properties:
-        labelIds: {type: array, items: {type: string, format: uuid}}
     Milestone:
       type: object
       required: [id, teamId, name, deadlineAt, status, doneTaskCount, totalTaskCount, confirmedAt, confirmedByUserId, version]
@@ -3782,9 +3819,9 @@ components:
         workspaceId: {type: string, format: uuid}
         userId: {type: string, format: uuid}
         displayName: {type: string}
-        declaredWeeklyHours: {type: number, minimum: 0, nullable: true}
+        declaredWeeklyHours: {type: number, minimum: 0, maximum: 168, nullable: true}
         declaredAt: {type: string, format: date-time, nullable: true}
-        approvedWeeklyHours: {type: number, minimum: 0, nullable: true}
+        approvedWeeklyHours: {type: number, minimum: 0, maximum: 168, nullable: true}
         approvedByUserId: {type: string, format: uuid, nullable: true}
         approvedAt: {type: string, format: date-time, nullable: true}
         status: {$ref: '#/components/schemas/CapacityStatus'}
@@ -3793,13 +3830,13 @@ components:
       type: object
       required: [declaredWeeklyHours, expectedVersion]
       properties:
-        declaredWeeklyHours: {type: number, minimum: 0}
+        declaredWeeklyHours: {type: number, minimum: 0, maximum: 168, description: 'Giờ/tuần, tối đa 2 chữ số thập phân; sai miền trả 400, server không làm tròn.'}
         expectedVersion: {type: integer, minimum: 0, description: Gửi 0 khi khai báo lần đầu.}
     CapacityApprovalRequest:
       type: object
       required: [approvedWeeklyHours, expectedVersion]
       properties:
-        approvedWeeklyHours: {type: number, minimum: 0}
+        approvedWeeklyHours: {type: number, minimum: 0, maximum: 168, description: 'Giờ/tuần, tối đa 2 chữ số thập phân; sai miền trả 400, server không làm tròn.'}
         expectedVersion: {type: integer, minimum: 1}
     WorkUpdatePage:
       allOf:
@@ -4045,6 +4082,29 @@ components:
           required: [items]
           properties:
             items: {type: array, items: {$ref: '#/components/schemas/AuditLog'}}
+    FilterNotAvailableError:
+      description: Phong bì lỗi thống nhất của ErrorResponse, siết riêng cho 422 FILTER_NOT_AVAILABLE (P-02/P-03). details chỉ có unsupportedFilters, gồm ít nhất một tên bộ lọc, không trùng, sắp theo tên. Thứ tự sắp không diễn đạt được bằng schema nên là quy tắc của operation và là ca QA.
+      allOf:
+        - {$ref: '#/components/schemas/ErrorResponse'}
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [code, details]
+              properties:
+                code: {type: string, enum: [FILTER_NOT_AVAILABLE]}
+                message: {type: string}
+                details:
+                  type: object
+                  required: [unsupportedFilters]
+                  additionalProperties: false
+                  properties:
+                    unsupportedFilters:
+                      type: array
+                      minItems: 1
+                      uniqueItems: true
+                      items: {type: string, enum: [openWorkState, responsibleUserId, riskLevel]}
     ErrorResponse:
       type: object
       required: [error]
@@ -4055,7 +4115,7 @@ components:
           properties:
             code:
               type: string
-              enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, VERSION_CONFLICT, CAPACITY_EXCEEDED, UNIQUE_CONFLICT, OPEN_WORK_TEMPORARILY_FULL, AI_TURN_IN_PROGRESS, AI_CONTEXT_CHANGED, INVALID_STATE_TRANSITION, OPEN_WORK_CLOSED, PREDECESSOR_NOT_DONE, OPEN_BLOCKERS_EXIST, NO_ACCEPTED_RESPONSIBLE, DEPENDENCY_CYCLE, CROSS_WORKSPACE_DEPENDENCY, MILESTONE_TEAM_MISMATCH, ACCOUNTABLE_NOT_MANAGER, LAST_MANAGER_REQUIRED, RESPONSIBILITY_REQUIRED, INVITEE_NOT_REGISTERED, ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW, PROGRESS_NOT_COMPLETE, RESPONSIBLE_CONFIRMATION_MISSING, EFFORT_ALLOCATION_EXCEEDED, WORK_UPDATE_DUPLICATE, AI_CONTEXT_UNAVAILABLE, RISK_INPUT_INVALID, RISK_EVALUATION_FAILED, AI_PROVIDER_ERROR, AI_OUTPUT_INVALID, AI_TIMEOUT, AI_QUOTA_EXCEEDED, SERVICE_UNAVAILABLE, INTERNAL_ERROR]
+              enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, VERSION_CONFLICT, CAPACITY_EXCEEDED, UNIQUE_CONFLICT, OPEN_WORK_TEMPORARILY_FULL, AI_TURN_IN_PROGRESS, AI_CONTEXT_CHANGED, INVALID_STATE_TRANSITION, OPEN_WORK_CLOSED, PREDECESSOR_NOT_DONE, OPEN_BLOCKERS_EXIST, NO_ACCEPTED_RESPONSIBLE, DEPENDENCY_CYCLE, CROSS_WORKSPACE_DEPENDENCY, MILESTONE_TEAM_MISMATCH, ACCOUNTABLE_NOT_MANAGER, LAST_MANAGER_REQUIRED, RESPONSIBILITY_REQUIRED, INVITEE_NOT_REGISTERED, ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW, PROGRESS_NOT_COMPLETE, RESPONSIBLE_CONFIRMATION_MISSING, EFFORT_ALLOCATION_EXCEEDED, WORK_UPDATE_DUPLICATE, AI_CONTEXT_UNAVAILABLE, FILTER_NOT_AVAILABLE, RISK_INPUT_INVALID, RISK_EVALUATION_FAILED, AI_PROVIDER_ERROR, AI_OUTPUT_INVALID, AI_TIMEOUT, AI_QUOTA_EXCEEDED, SERVICE_UNAVAILABLE, INTERNAL_ERROR]
             message: {type: string}
             details:
               oneOf:
