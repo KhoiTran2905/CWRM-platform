@@ -486,3 +486,60 @@ Trước bản này, mô tả `updateWorkspaceMembership` chưa nhắc guard R. 
 #### Minh chứng
 
 Xem bình luận bàn giao trên CWRM-33 (SHA cuối, danh sách file, delta so với `6fa3ab8`, kết quả `redocly lint`).
+
+## Revision 0.3.5-draft — Task CRUD Core theo PM #10233 (01/12/2026)
+
+**Trạng thái:** PM phê duyệt phát hành ở CWRM-34 #10300 (03/12/2026); thành baseline khi PR #15 vào main (xem mục "Phát hành theo PM #10300" cuối phần này). Theo C33-05.4 (CWRM-33 #10245), các bổ sung contract Task CRUD theo 37 quy tắc ở CWRM-34 #10233 được quản lý ở revision `0.3.5-draft`, tách khỏi `0.3.4-draft` đã được nghiệm thu. Nhánh `feature/CWRM-34-contract-0.3.5-draft` tách từ PR #10 (`178ca52`) nên giữ một contract duy nhất: merge sau PR #10. Theo #10233, revision này phải được Hiệp/Ban review và PM phê duyệt phát hành trước khi nghiệm thu WP-015A.
+
+**Phạm vi:** chỉ sửa mô tả và giới hạn của `listTasks`, `createTask`, `getTask`, `updateTask`, `updateTaskRequiredPeople` và các schema `TaskCreateRequest`, `TaskPatchRequest`, `RequiredPeoplePatchRequest`. Không thêm path, response, mã lỗi, trường hay `x-permission`. ERD và Architecture không đổi: không quy tắc nào thêm cột, bảng hay ràng buộc.
+
+### Truy vết 37 quy tắc
+
+| Nhóm | Quy tắc PM | Chỗ ghi trong contract | Build PR #13 |
+|---|---|---|---|
+| C34-01 (4) | `deadlineAt >= deadlineAfter`, `deadlineAt < deadlineBefore`, dùng riêng hoặc cùng nhau, so sánh thời điểm sau chuẩn hóa múi giờ | Mô tả `listTasks`; `description` của hai tham số query | Đã đúng ở `05fe230` |
+| C34-02 (4) | `deadlineAt` tăng dần, cùng hạn theo `id`; ACL và filter trước, rồi sắp và phân trang; không ưu tiên risk/priority/status | Mô tả `listTasks` | Đã đúng ở `05fe230` |
+| C34-03 (5 + 401/201) | `teamId` không tồn tại hoặc ngoài phạm vi trả cùng 400 `fields.teamId`; thấy team mà không có quyền trả 403; kiểm Manager ở workspace chứa team; 404 vẫn giữ cho truy cập trực tiếp | Mô tả `createTask` | Đã đúng ở `05fe230` |
+| C34-04 (6) | Milestone sai 400, khác team 422; Role/Skill sai 400; từ chối toàn bộ; Role/Skill không chặn Apply; ca Milestone API chờ WP-015B | Mô tả `createTask`, `updateTask` | Đã đúng ở `05fe230`. C34-04.6 Pending theo WP-015B. |
+| C34-05 (6) | Reason khi đổi loại deadline cả hai chiều hoặc đổi thời điểm deadline FIXED; reason không trắng; version trước no-op; tăng version đúng 1 cùng audit; no-op không audit; DONE không sửa | Mô tả `updateTask`, `updateTaskRequiredPeople`; `TaskPatchRequest.reason` thêm `minLength: 1` | **Sửa ở `6ab05f8`:** trước đây FLEXIBLE → FIXED không cần reason (Ban FAIL ở CWRM-34 #10239). Các quy tắc còn lại đã đúng. |
+| C34-06 (6) | effort 0–999999.99, 2 chữ số thập phân; requiredPeople 1–2147483647; vượt miền 400, không làm tròn; null khác 0; `deadlineAt` có múi giờ, lưu UTC; không giảm dưới `occupiedSlots`; giới hạn kỹ thuật, không phải nghiệp vụ | `maximum` và `description` của `effortEstimateHours`, `requiredPeople`, `deadlineAt`; mô tả `updateTaskRequiredPeople` | Đã đúng ở `05fe230`. C34-06.5 Pending theo module assignment. |
+| C34-07 (6) | Member chỉ thấy team ACTIVE; `teamId` ngoài phạm vi trả 200 rỗng; không lộ thông tin ngoài quyền; ngoài workspace 404; task ngoài quyền 404; không dùng 200 rỗng che filter chưa hỗ trợ | Mô tả `listTasks`, `getTask` | Đã đúng ở `05fe230` |
+
+### Điểm lệch còn lại giữa build và contract
+
+- Build giới hạn `description` của task tối đa 10000 ký tự; contract không ghi giới hạn này và 37 quy tắc không nói tới. Không sửa một bên cho khớp; nêu để PM quyết khi review revision này (giữ giới hạn kỹ thuật và ghi vào contract, hoặc bỏ khỏi build).
+
+### Minh chứng
+
+- `redocly lint` 2.84.0 (recommended): hợp lệ, 3 cảnh báo, giống baseline.
+- Build đối chiếu: PR #13 `6ab05f8`. lint, typecheck, build đạt; unit 41/41, e2e 4/4, `test:int` 56/56 với PostgreSQL 17. Ca mới cho C34-05.1/05.2 chạy trên mã `05fe230` trả 200 thay vì 400 (tái hiện FAIL của Ban), chạy trên `6ab05f8` đạt.
+### Bổ sung theo PM #10268 (01/12/2026): giới hạn độ dài C34-08
+
+PM giữ hai giới hạn build đang có và yêu cầu ghi vào contract (C34-08.1–08.5), chấp nhận nội dung 37 quy tắc tại `cd4e5cc` và cho chuẩn bị phát hành `0.3.5-draft` (C34-09.1, C34-09.3). Điểm lệch `description` nêu ở mục trên đã xử lý. Mục đó còn thiếu giới hạn `reason`; Ban (CWRM-34 #10259) và Hiệp (#10264) đã phát hiện.
+
+| Quy tắc | Contract | Build PR #13 |
+|---|---|---|
+| C34-08.1 `description` tối đa 10000 ký tự, tạo và sửa | `maxLength: 10000` và mô tả ở `TaskCreateRequest.description`, `TaskPatchRequest.description` (giữ `nullable` ở PATCH) | Đã có `CharacterLength(0, 10000)`, không trim. Swagger thêm `maxLength` ở `571dcbd`. |
+| C34-08.2 `reason` tối đa 2000 ký tự sau trim | `maxLength: 2000`, giữ `minLength: 1`; mô tả ghi rõ backend trim rồi mới đếm | Đã có `trim` + `CharacterLength(1, 2000)`. Swagger thêm `minLength`/`maxLength` ở `571dcbd`. |
+| C34-08.3 vượt giới hạn trả 400 theo trường | Mô tả hai trường | `VALIDATION_ERROR`, `details.fields.description` / `details.fields.reason` |
+| C34-08.4 không cắt chuỗi, không đổi dữ liệu, không ghi audit | Mô tả hai trường | Validation chạy trước service. Ca `test:int` mới kiểm cả hai biên. |
+| C34-08.5 đồng bộ OpenAPI, README, Review Log, frontend | File này và `openapi.yaml` | README mục 8. Frontend PR #14 `cdb31a2` đã chặn đúng 10000/2000 (Hiệp #10264), không cần sửa. |
+
+**Cách đếm độ dài:** backend đếm theo code point (`Array.from(value).length`), cùng cách tính với `maxLength` của JSON Schema. Ca test dùng 10000 emoji (20000 đơn vị UTF-16) vẫn được nhận.
+
+**Trim của `reason`:** backend đếm sau khi bỏ khoảng trắng hai đầu. Nếu client kiểm `minLength`/`maxLength` trên chuỗi thô thì hai bên lệch nhau ở hai chỗ. Thứ nhất, backend nhận chuỗi dài hơn 2000 nếu phần dư chỉ là khoảng trắng hai đầu. Thứ hai, backend từ chối chuỗi chỉ có khoảng trắng, dù chuỗi đó đạt `minLength: 1`. Mô tả trường ghi rõ cả hai điểm. Đây là cách `title` (`minLength: 1`, `maxLength: 200`, có trim) đã khai từ 0.3.4-draft. (Bản `2e72344` viết "chuỗi nào đạt khai báo contract thì backend đều nhận". Câu đó sai với chuỗi chỉ có khoảng trắng và đã được sửa khi phát hành, xem mục dưới.)
+
+**Minh chứng bổ sung:**
+
+- `redocly lint` 2.84.0 (recommended): hợp lệ, 3 cảnh báo, giống baseline.
+- Build PR #13 `571dcbd`: chỉ thêm metadata Swagger, README và một ca `test:int`; validation runtime không đổi so với `6ab05f8` mà Ban đã retest. lint, typecheck, build đạt; unit 41/41, e2e 4/4, `test:int` 57/57. Ca mới kiểm `description` 10000 đạt / 10001 trả 400 khi tạo và sửa, `reason` 2001 trả 400 và 2000 (kèm khoảng trắng hai đầu) đạt. Ở mọi ca bị từ chối, task không đổi version và audit chỉ có `TASK_CREATED`.
+
+### Phát hành theo PM #10300 (04/12/2026)
+
+PM duyệt nội dung delta tại `2e72344` và phê duyệt C34-09.5a–09.5f. Commit này chỉ hoàn thiện metadata phát hành theo C34-09.5b. Không đổi schema, path, response, mã lỗi hay runtime.
+
+- **Client trim `reason` (Ban #10280, C34-09.5b):** mô tả `TaskPatchRequest.reason` ghi rõ `minLength`/`maxLength` áp lên chuỗi đã trim. Client phải trim trước khi validate và gửi chuỗi đã trim. Frontend PR #14 đã làm đúng (CWRM-36 #10295).
+- **Sửa diễn đạt:** bỏ câu "chuỗi nào đạt khai báo contract thì backend đều nhận" ở mục trên. Câu này sai với chuỗi chỉ có khoảng trắng, vì chuỗi đó đạt `minLength: 1` mà backend vẫn từ chối (C34-05.2).
+- **Trạng thái phiên bản** trong `info.description`: 0.3.5-draft ghi quyết định #10300 và điều kiện thành baseline. 0.3.4-draft ghi đã thành baseline trên main tại `615d63f`.
+- **Baseline:** `main` có PR #11 tại `42dfbb7` vẫn ghi `0.3.4-draft`. Sau khi PM xác nhận SHA cuối và PR #15 có Approve, merge PR #15 để `main` dùng `0.3.5-draft` (C34-09.5d, C34-09.5e). Thứ tự còn lại: PR #13 rồi PR #14.
+- **Giữ Pending/BLOCKED:** ca Milestone (C34-04.6, chờ WP-015B), Assignment và `occupiedSlots` thực tế (C34-06.5), smoke trên main (C34-09.5f).
