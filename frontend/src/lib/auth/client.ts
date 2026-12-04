@@ -6,6 +6,16 @@ export class ClientApiError extends Error {
   }
 }
 
+/**
+ * Phiên đăng nhập hết hạn (HTTP 401) thì đưa người dùng về trang đăng nhập thay vì
+ * chỉ hiển thị thông báo lỗi. Chỉ chạy trong trình duyệt.
+ */
+export function redirectToLoginIfExpired(status: number): boolean {
+  if (status !== 401 || typeof window === "undefined") return false;
+  window.location.replace("/login?expired=1");
+  return true;
+}
+
 export async function readApiResponse<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => null);
   if (!response.ok) {

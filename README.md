@@ -1,6 +1,6 @@
 # CWRM Platform
 
-> **Collaborative Work Coordination and Risk Management Platform**  
+> **Collaborative Work Coordination and Risk Management Platform**
 > *Nền tảng điều phối công việc và quản trị rủi ro đa lĩnh vực dựa trên phân công trách nhiệm.*
 
 ---
@@ -10,6 +10,7 @@
 **CWRM Platform** là sản phẩm phần mềm thực tế thuộc đồ án môn học **Quản lý Dự án Phần mềm** (Học kỳ 7). Hệ thống được thiết kế nhằm giải quyết bài toán phân định trách nhiệm, theo dõi tiến độ và phát hiện sớm rủi ro trong quá trình phối hợp công việc giữa các đội ngũ đa lĩnh vực (Phần mềm, Marketing, Vận hành, Nhóm dự án).
 
 ### Điểm nổi bật cốt lõi:
+
 * **Mô hình RACI nghiêm ngặt:** Mỗi công việc luôn có duy nhất **01 Accountable (A)** chịu trách nhiệm cuối cùng và phê duyệt; quyền **Responsible (R)** được sinh ra tự động khi thành viên chính thức chấp nhận việc.
 * **Kênh nhận việc linh hoạt:** Kết hợp song song giữa **Giao việc trực tiếp (Direct Assignment)** và **Chợ việc tự do (Open Work)** có bộ lọc đáp ứng vai trò/kỹ năng (*Role/Skill Eligibility*).
 * **Quản trị tắc nghẽn (Blocker):** Theo dõi chặt chẽ các trở ngại khách quan và ràng buộc thứ tự công việc (*Finish-to-Start Dependency*).
@@ -21,6 +22,7 @@
 ## 🎯 2. Repository Này Dùng Để Làm Gì?
 
 Repository này là **kho lưu trữ mã nguồn chính thức (Monorepo)** của nhóm dự án CWRM, bao gồm:
+
 * `frontend/`: Giao diện người dùng Web Client xây dựng bằng **Next.js (App Router), TypeScript và Tailwind CSS**.
 * `backend/`: Dự kiến dành cho API máy chủ; kiến trúc, framework và cơ sở dữ liệu chờ Khôi chốt trong CWRM-11.
 * `docs/`: Dự kiến dành cho kiến trúc, API contract, ERD và tài liệu kỹ thuật của nhóm.
@@ -31,12 +33,12 @@ Repository này là **kho lưu trữ mã nguồn chính thức (Monorepo)** củ
 
 Dự án được thực hiện bởi nhóm 4 sinh viên:
 
-| Họ và Tên | Vai Trò Chính | Trách Nhiệm Chuyên Môn |
-|---|---|---|
-| **Lê Đình Bảo** | **Project Manager (PM) / BA Lead** | Điều phối tiến độ, quản lý Backlog trên Jira, đặc tả yêu cầu nghiệp vụ và chủ biên hồ sơ dự án. |
-| **Trần Minh Khôi** | **Tech Lead / Backend Engineer** | Thiết kế kiến trúc hệ thống, xây dựng cơ sở dữ liệu (PostgreSQL), phát triển REST API và hạ tầng. |
-| **Đặng Văn Hiệp** | **Frontend Lead / UI/UX Designer** | Thiết kế User Flow, Wireframe (Figma), xây dựng giao diện Web Client (Next.js) và kịch bản demo. |
-| **Lê Quốc Ban** | **Risk Engine & AI Lead / QA** | Phát triển thuật toán đánh giá rủi ro (Risk Engine R01–R12), tích hợp API AI server-side và kiểm thử chất lượng. |
+| Họ và Tên                | Vai Trò Chính                          | Trách Nhiệm Chuyên Môn                                                                                                        |
+| --------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **Lê Đình Bảo**   | **Project Manager (PM) / BA Lead** | Điều phối tiến độ, quản lý Backlog trên Jira, đặc tả yêu cầu nghiệp vụ và chủ biên hồ sơ dự án.            |
+| **Trần Minh Khôi**  | **Tech Lead / Backend Engineer**   | Thiết kế kiến trúc hệ thống, xây dựng cơ sở dữ liệu (PostgreSQL), phát triển REST API và hạ tầng.                |
+| **Đặng Văn Hiệp** | **Frontend Lead / UI/UX Designer** | Thiết kế User Flow, Wireframe (Figma), xây dựng giao diện Web Client (Next.js) và kịch bản demo.                          |
+| **Lê Quốc Ban**     | **Risk Engine & AI Lead / QA**     | Phát triển thuật toán đánh giá rủi ro (Risk Engine R01–R12), tích hợp API AI server-side và kiểm thử chất lượng. |
 
 ---
 
@@ -48,11 +50,11 @@ Hệ thống bao gồm hai thành phần chính: **Backend API (NestJS + Postgre
 
 Sau khi chạy lệnh `npm run db:seed` ở backend, cơ sở dữ liệu sẽ được nạp sẵn 3 tài khoản người dùng mẫu và 1 không gian làm việc thử nghiệm:
 
-| STT | Vai trò | Tên hiển thị | Email đăng nhập | Mật khẩu mặc định |
-| :---: | :--- | :--- | :--- | :--- |
-| **1** | **Trưởng nhóm (Manager)** | Trưởng nhóm Marketing | `manager@example.com` | `change_me_demo_only` |
-| **2** | **Thành viên (Member - Content)** | Chuyên viên nội dung | `content@example.com` | `change_me_demo_only` |
-| **3** | **Thành viên (Member - Designer)** | Thiết kế đồ họa | `designer@example.com` | `change_me_demo_only` |
+|     STT     | Vai trò                                   | Tên hiển thị          | Email đăng nhập       | Mật khẩu mặc định  |
+| :---------: | :----------------------------------------- | :----------------------- | :----------------------- | :---------------------- |
+| **1** | **Trưởng nhóm (Manager)**         | Trưởng nhóm Marketing | `manager@example.com`  | `change_me_demo_only` |
+| **2** | **Thành viên (Member - Content)**  | Chuyên viên nội dung  | `content@example.com`  | `change_me_demo_only` |
+| **3** | **Thành viên (Member - Designer)** | Thiết kế đồ họa     | `designer@example.com` | `change_me_demo_only` |
 
 * **Workspace mẫu:** `Marketing Demo` (đã liên kết sẵn 3 tài khoản trên với vai trò tương ứng và 3 task mẫu).
 * **Mật khẩu:** Quy định bởi biến môi trường `SEED_DEMO_PASSWORD` trong `backend/.env` (giá trị mặc định trong `.env.example` là `change_me_demo_only`).
@@ -87,7 +89,8 @@ npm run db:seed
 # 7. Khởi động máy chủ backend NestJS
 npm run start:dev
 ```
-Backend API sẽ hoạt động tại: **`http://localhost:3001`**  
+
+Backend API sẽ hoạt động tại: **`http://localhost:3001`**
 Tài liệu Swagger API: **`http://localhost:3001/api/docs`**
 
 ---
@@ -120,11 +123,11 @@ Frontend Web Client sẽ hoạt động tại: **`http://localhost:3000`**
 1. Mở trình duyệt và truy cập: **`http://localhost:3000`** (hệ thống sẽ tự động chuyển hướng đến `/login`).
 2. Sử dụng tài khoản mẫu:
    - **Email:** `manager@example.com`
-   - **Mật khẩu:** `change_me_demo_only`
+   - **Mật kh**
 3. Sau khi đăng nhập thành công, chọn Workspace **Marketing Demo** để vào Bàn làm việc điều hành dự án.
 4. Để đăng xuất, bấm vào nút **Đăng xuất** ở góc dưới thanh Sidebar hoặc trên thanh Header.
 
----
+en---
 
 ### 4.5. Kiểm Tra Chất Lượng Mã Nguồn & Tích Hợp
 

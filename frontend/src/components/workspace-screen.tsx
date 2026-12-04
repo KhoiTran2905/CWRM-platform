@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAppContext } from "@/components/app-context";
@@ -202,7 +203,7 @@ export function WorkspaceScreen() {
 
                     <div className="ws-card-info">
                       <strong>{ws.name}</strong>
-                      <small>Mã ID: #{ws.id.slice(0, 8)}</small>
+                      <small>Không gian dự án</small>
                     </div>
 
                     <div className="ws-card-footer">
@@ -224,6 +225,7 @@ export function WorkspaceScreen() {
               </div>
               <h3>Bạn chưa có Workspace nào</h3>
               <p>Hãy tạo Không gian làm việc đầu tiên ở khung bên cạnh để bắt đầu điều hành dự án.</p>
+              <Link className="button button-secondary" href="/invitations">Xem lời mời vào Workspace</Link>
             </div>
           )}
 

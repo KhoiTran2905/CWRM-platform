@@ -142,7 +142,7 @@ export function AuthForm({ mode, notice }: { mode: "login" | "register"; notice?
                     autoComplete="name"
                     value={displayName}
                     onChange={(event) => setDisplayName(event.target.value)}
-                    placeholder="Ví dụ: Đặng Văn Hiệp"
+                    placeholder="Ví dụ: Nguyễn Văn A"
                     disabled={pending}
                     aria-invalid={!!fields.displayName}
                   />

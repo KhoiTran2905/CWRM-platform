@@ -1,222 +1,551 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { AppShell, PageHeading } from "@/components/app-shell";
-import { StatusBadge } from "@/components/status-badge";
-import { getRiskSnapshot, getTask, listTasks } from "@/lib/api/client";
+import { requireWorkspace } from "@/lib/auth/server";
+import { getTaskServer as getTask } from "@/lib/task/server";
+import { canEditTask, canUpdateRequiredPeople } from "@/lib/task/permissions";
+import { toTaskErrorInfo } from "@/components/task/errors";
+import { TaskErrorPanel } from "@/components/task/task-error-panel";
+import { RequiredPeopleEditor } from "@/components/task/required-people-editor";
+import { getWorkspaceFormOptions } from "@/components/task/workspace-options";
+import {
+  assignmentModeLabel,
+  deadlineTypeLabel,
+  formatDateTimeVn,
+  formatHours,
+  labelFor,
+  priorityLabel,
+} from "@/components/task/task-format";
+import type { Task, TaskStatus } from "@/components/task/types";
+import { ArrowLeft, Pencil } from "lucide-react";
+import "@/components/task-crud.css";
 
-export const instant = false;
+function statusBadgeClass(status: TaskStatus): string {
+  switch (status) {
+    case "TO_DO":
+      return "task-badge task-badge-todo";
+    case "IN_PROGRESS":
+      return "task-badge task-badge-inprogress";
+    case "BLOCKED":
+      return "task-badge task-badge-blocked";
+    case "REVIEW":
+      return "task-badge task-badge-review";
+    case "DONE":
+      return "task-badge task-badge-done";
+    default:
+      return "task-badge";
+  }
+}
 
-export default async function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
+function statusBadgeLabel(status: TaskStatus): string {
+  switch (status) {
+    case "TO_DO":
+      return "Chờ thực hiện (To Do)";
+    case "IN_PROGRESS":
+      return "Đang làm (In Progress)";
+    case "BLOCKED":
+      return "Bị nghẽn (Blocked)";
+    case "REVIEW":
+      return "Nghiệm thu (Review)";
+    case "DONE":
+      return "Hoàn thành (Done)";
+    default:
+      return status;
+  }
+}
+
+export default async function TaskDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const workspace = await requireWorkspace();
   const { id } = await params;
-  const task = await getTask(id);
-  if (!task) notFound();
-  const demoTasks = await listTasks();
-  const demoRiskSnapshot = await getRiskSnapshot(id);
-  const predecessor = task.predecessorId ? demoTasks.find((item) => item.id === task.predecessorId) : undefined;
-  const waitingForDependency = Boolean(predecessor && predecessor.status !== "Done");
-  const reviewReady = task.progress === 100 && task.openBlockers === 0;
-  const assignments = task.assignments ?? [];
-  const requests = task.requests ?? [];
-  const requiredPeople = task.requiredPeople ?? task.slots ?? 1;
-  const reservedPeople = task.reservedPeople ?? assignments.filter((item) => item.status === "Accepted" || item.status === "ACCEPTED").length;
-  const acceptedAssignments = assignments.filter((item) => item.status === "Accepted" || item.status === "ACCEPTED");
-  const responsibleName = task.responsible ?? (acceptedAssignments.length > 0 ? acceptedAssignments.map((item) => item.userName).join(", ") : undefined);
+
+  let task: Task | null = null;
+  let errorInfo = null;
+
+  try {
+    task = await getTask(id);
+  } catch (error) {
+    errorInfo = toTaskErrorInfo(error);
+  }
+
+  if (errorInfo || !task) {
+    return (
+      <AppShell>
+        <PageHeading
+          eyebrow="CHI TIẾT CÔNG VIỆC"
+          title="Không thể hiển thị công việc"
+          description="Công việc được yêu cầu không tìm thấy hoặc bạn không có quyền truy cập."
+          action={
+            <Link className="button button-secondary" href="/tasks">
+              ← Danh sách công việc
+            </Link>
+          }
+        />
+        <TaskErrorPanel
+          error={
+            errorInfo ?? {
+              status: 404,
+              code: "NOT_FOUND",
+              message: `Không tìm thấy công việc với mã ${id}.`,
+              fields: {},
+            }
+          }
+          backHref="/tasks"
+          backLabel="← Danh sách công việc"
+          retryHref={`/tasks/${id}`}
+        />
+      </AppShell>
+    );
+  }
+
+  const options = await getWorkspaceFormOptions(workspace.id);
+
+  const canEdit = canEditTask(task);
+  const canUpdatePeople = canUpdateRequiredPeople(task);
+
+  const responsibleList =
+    task.responsibleUsers && task.responsibleUsers.length > 0
+      ? task.responsibleUsers
+      : [];
 
   return (
     <AppShell>
-      <div className="task-detail-page">
-        <style>{`
-          .task-detail-page .button { min-height: 36px; padding: 0 13px; border-radius: 7px; font-size: 12px; }
-          .task-detail-page .td-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--code-text); }
-          .raci-table { min-width: 620px; }
-          .raci-table thead th { padding: 9px 12px; }
-          .raci-table tbody td { height: 44px; padding: 8px 12px; font-size: 12px; }
-          .raci-table tbody td:first-child { width: 78px; }
-          .raci-table strong { color: var(--text); font-size: 12.5px; }
-          .raci-role { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: #ffffff; font-size: 11px; font-weight: 800; letter-spacing: .02em; }
-          .raci-a { background: #1f3a5f; }
-          .raci-r { background: #0f766e; }
-          .raci-c, .raci-i { background: var(--card-muted); color: var(--muted); }
-          .raci-scope { color: var(--muted); font-size: 11.5px; }
-          @media (max-width: 640px) {
-            .task-detail-page .button-row { flex-wrap: wrap; }
-            .task-detail-page .button-row .button { flex: 1 1 auto; }
-          }
-        `}</style>
+      <div className="task-detail-container">
         <PageHeading
-          eyebrow={`${task.team} / ${task.id}`}
+          eyebrow={task.teamName}
           title={task.title}
-          description={task.description ?? "Trách nhiệm, trạng thái nhận việc, tiến độ và risk được theo dõi riêng."}
-          action={<Link className="button button-secondary" href="/tasks">← Danh sách task</Link>}
-        />
-        <div className="two-column-layout">
-          <section className="panel">
-            <div className="section-header"><h2>Thông tin công việc</h2><div className="status-summary"><span>Trạng thái công việc</span><StatusBadge value={task.status} /></div></div>
-            <div className="detail-grid">
-              <div><span>Mã task</span><strong className="td-code">{task.id}</strong></div>
-              <div><span>Hình thức</span><StatusBadge value={task.assignmentMode} /></div>
-              <div><span>Mức độ ưu tiên</span><StatusBadge kind="priority" value={task.priority} /></div>
-              <div><span>A chịu trách nhiệm</span><strong>{task.accountable}</strong></div>
-              <div><span>R thực hiện</span><strong>{responsibleName ?? "Chưa có người nhận việc (R)"}</strong></div>
-              {task.assignmentMode === "Direct" ? (
-                <div><span>Trạng thái giao việc</span>{task.assignmentStatus ? <StatusBadge value={task.assignmentStatus} /> : <strong>Chưa gửi lời mời</strong>}</div>
-              ) : (
-                <>
-                  <div><span>Trạng thái yêu cầu</span>{task.requestStatus ? <StatusBadge value={task.requestStatus} /> : <strong>Chưa có yêu cầu</strong>}</div>
-                  <div><span>Trạng thái giao việc</span>{task.assignmentStatus ? <StatusBadge value={task.assignmentStatus} /> : <strong>Chưa có người nhận việc (R)</strong>}</div>
-                </>
-              )}
-              <div><span>Hạn hoàn thành</span><strong>{task.deadlineLabel}</strong></div>
-              <div><span>Trở ngại đang mở</span><strong>{task.openBlockers}</strong></div>
-              {predecessor && <div><span>Phụ thuộc</span><Link className="text-link" href={`/tasks/${predecessor.id}`}><span className="td-code">{predecessor.id}</span> · {predecessor.title} · {predecessor.status}</Link></div>}
+          action={
+            <div className="button-row">
+              <Link className="button button-secondary" href="/tasks">
+                <ArrowLeft size={14} />
+                <span>Danh sách công việc</span>
+              </Link>
+              {canEdit ? (
+                <Link className="button button-primary" href={`/tasks/${task.id}/edit`}>
+                  <Pencil size={14} />
+                  <span>Chỉnh sửa công việc</span>
+                </Link>
+              ) : null}
             </div>
-            <div className="divider" />
-            <div className="progress-header"><span>Tiến độ thực tế</span><strong>{task.progress}%</strong></div>
-            <div className="progress-track"><span style={{ width: `${task.progress}%` }} /></div>
-            <p className="helper-note">Đã nhận việc không tự chuyển trạng thái sang Đang làm. Tiến độ 100% không tự chuyển trạng thái sang Hoàn thành.</p>
-          </section>
-          <section className="panel">
-            <div className="section-header"><h2>Rủi ro và hành động</h2><StatusBadge value={task.riskLevel} /></div>
-            <p className="page-description">Rủi ro được tính từ dữ liệu công việc. Quản lý không nhập Risk Score thủ công.</p>
-            {demoRiskSnapshot ? (
-              <Link href={`/risk?taskId=${task.id}`} className="button button-primary" style={{ marginTop: 22 }}>Xem bằng chứng & chẩn đoán rủi ro</Link>
-            ) : (
-              <p className="helper-note">Công việc này chưa có snapshot rủi ro chi tiết.</p>
-            )}
-            <div className="divider" />
-            <p className="helper-note">Mức rủi ro là kết quả của Risk Engine. Bị nghẽn là trạng thái công việc; hai thông tin không thay thế nhau.</p>
-          </section>
+          }
+        />
+
+        {/* Status bar */}
+        <div
+          className="panel"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 16,
+            marginBottom: 20,
+            padding: "16px 20px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <span className={statusBadgeClass(task.status)} style={{ fontSize: 13, padding: "4px 10px" }}>
+              {statusBadgeLabel(task.status)}
+            </span>
+            <span className="task-pill" style={{ fontWeight: 600 }}>
+              Độ ưu tiên: {priorityLabel(task.priority)}
+            </span>
+            <span className="task-pill">
+              {assignmentModeLabel(task.assignmentMode)}
+            </span>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 600 }}>
+              Tiến độ thực tế:
+            </span>
+            <strong style={{ fontSize: 14 }}>{task.progress}%</strong>
+            <div
+              style={{
+                width: 100,
+                height: 8,
+                borderRadius: 4,
+                background: "var(--border)",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  width: `${task.progress}%`,
+                  height: "100%",
+                  background: "var(--primary)",
+                  borderRadius: 4,
+                }}
+              />
+            </div>
+          </div>
         </div>
 
-        <section className="panel section-gap" aria-labelledby="raci-heading">
-          <div className="section-header">
-            <div><p className="eyebrow">RACI / Trách nhiệm</p><h2 id="raci-heading">Bảng phân bổ RACI</h2></div>
-            <span className="td-code">{task.id}</span>
-          </div>
-          <div className="table-scroll">
-            <table className="data-table raci-table">
-              <thead>
-                <tr>
-                  <th>Vai trò</th>
-                  <th>Người phụ trách</th>
-                  <th>Phạm vi</th>
-                  <th>Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><span className="raci-role raci-r">R</span></td>
-                  <td><strong>{responsibleName ?? "Chưa có người nhận việc (R)"}</strong></td>
-                  <td><span className="raci-scope">Thực hiện công việc và gửi kết quả</span></td>
-                  <td>{task.assignmentStatus ? <StatusBadge kind="assignmentStatus" value={task.assignmentStatus} /> : <span className="muted">Chưa gán</span>}</td>
-                </tr>
-                <tr>
-                  <td><span className="raci-role raci-a">A</span></td>
-                  <td><strong>{task.accountable}</strong></td>
-                  <td><span className="raci-scope">Nghiệm thu, quyết định Hoàn thành hoặc yêu cầu sửa đổi</span></td>
-                  <td><span className="status-badge status-info">Duy nhất 1 A</span></td>
-                </tr>
-                <tr>
-                  <td><span className="raci-role raci-c">C</span></td>
-                  <td><span className="muted">Chưa chỉ định</span></td>
-                  <td><span className="raci-scope">Tham vấn khi cần quyết định</span></td>
-                  <td><span className="status-badge status-neutral">Tùy chọn</span></td>
-                </tr>
-                <tr>
-                  <td><span className="raci-role raci-i">I</span></td>
-                  <td><strong>{task.team}</strong></td>
-                  <td><span className="raci-scope">Nhận thông báo tiến độ</span></td>
-                  <td><span className="status-badge status-neutral">Theo đội ngũ</span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p className="helper-note">A là người nghiệm thu duy nhất; R là người trực tiếp thực hiện nhiệm vụ.</p>
-        </section>
+        {/* Two-column layout */}
+        <div className="two-column-layout">
+          {/* Left Column: Core info & Dependencies */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <section className="panel" aria-labelledby="core-heading">
+              <div className="section-header">
+                <div>
+                  <p className="eyebrow">CỐT LÕI</p>
+                  <h2 id="core-heading">Thông tin công việc</h2>
+                </div>
+              </div>
 
-        <section className="panel section-gap" aria-labelledby="assignment-heading">
-          <div className="section-header">
-            <div><p className="eyebrow">Luồng nhận việc</p><h2 id="assignment-heading">Phân công và trách nhiệm</h2></div>
-            <StatusBadge value={task.assignmentMode} />
+              <div className="detail-grid">
+                <div>
+                  <span>Nhóm phụ trách</span>
+                  <strong>{task.teamName}</strong>
+                </div>
+                <div>
+                  <span>Hạn hoàn thành (GMT+7)</span>
+                  <strong>{formatDateTimeVn(task.deadlineAt)}</strong>
+                </div>
+                <div>
+                  <span>Loại hạn chót</span>
+                  <strong>
+                    {deadlineTypeLabel(task.deadlineType)}
+                    {task.deadlineType === "FIXED" ? " (yêu cầu lý do khi đổi)" : ""}
+                  </strong>
+                </div>
+                <div>
+                  <span>Ước lượng thời gian</span>
+                  <strong>{formatHours(task.effortEstimateHours)}</strong>
+                </div>
+                <div>
+                  <span>Trở ngại đang mở</span>
+                  <strong style={{ color: task.openBlockerCount > 0 ? "#dc2626" : "inherit" }}>
+                    {task.openBlockerCount} trở ngại
+                  </strong>
+                </div>
+                <div>
+                  <span>Thời điểm tạo</span>
+                  <small>{formatDateTimeVn(task.createdAt)}</small>
+                </div>
+                <div>
+                  <span>Cập nhật gần nhất</span>
+                  <small>{formatDateTimeVn(task.updatedAt)}</small>
+                </div>
+              </div>
+
+              {task.description ? (
+                <>
+                  <div className="divider" />
+                  <div>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>
+                      Mô tả & Tiêu chí nghiệm thu
+                    </span>
+                    <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+                      {task.description}
+                    </p>
+                  </div>
+                </>
+              ) : null}
+            </section>
+
+            {/* Dependencies */}
+            <section className="panel" aria-labelledby="dep-heading">
+              <div className="section-header">
+                <div>
+                  <p className="eyebrow">QUAN HỆ TIẾN ĐỘ</p>
+                  <h2 id="dep-heading">Chuỗi phụ thuộc (Finish-to-Start)</h2>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)" }}>
+                    Công việc tiền nhiệm (Predecessors)
+                  </span>
+                  {task.predecessors && task.predecessors.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                      {task.predecessors.map((p) => (
+                        <div
+                          key={p.taskId}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            padding: "8px 12px",
+                            borderRadius: 6,
+                            background: "var(--card-soft)",
+                            border: "1px solid var(--border)",
+                            fontSize: 12,
+                          }}
+                        >
+                          <div>
+                            <Link href={`/tasks/${p.taskId}`} className="text-link" style={{ fontWeight: 600 }}>
+                              {p.title}
+                            </Link>
+                            <span style={{ color: "var(--muted)", marginLeft: 6 }}>
+                              ({p.teamName})
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span className={statusBadgeClass(p.status)}>
+                              {statusBadgeLabel(p.status)}
+                            </span>
+                            {p.dependencyWarning ? (
+                              <span style={{ color: "#d97706", fontSize: 11, fontWeight: 700 }}>
+                                ⚠ {p.dependencyWarning}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="helper-note" style={{ margin: "4px 0 0" }}>
+                      Không có công việc tiền nhiệm.
+                    </p>
+                  )}
+                </div>
+
+                <div className="divider" />
+
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)" }}>
+                    Công việc kế nhiệm (Successors)
+                  </span>
+                  {task.successors && task.successors.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                      {task.successors.map((s) => (
+                        <div
+                          key={s.taskId}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            padding: "8px 12px",
+                            borderRadius: 6,
+                            background: "var(--card-soft)",
+                            border: "1px solid var(--border)",
+                            fontSize: 12,
+                          }}
+                        >
+                          <div>
+                            <Link href={`/tasks/${s.taskId}`} className="text-link" style={{ fontWeight: 600 }}>
+                              {s.title}
+                            </Link>
+                            <span style={{ color: "var(--muted)", marginLeft: 6 }}>
+                              ({s.teamName})
+                            </span>
+                          </div>
+                          <span className={statusBadgeClass(s.status)}>
+                            {statusBadgeLabel(s.status)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="helper-note" style={{ margin: "4px 0 0" }}>
+                      Không có công việc kế nhiệm.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
           </div>
-          {task.assignmentMode === "Direct" ? (
-            <div className="flow-stage-grid">
-              <div className="flow-stage-card"><span>Người được đề nghị</span><strong>{task.assignee ?? "Chưa chọn"}</strong><small>Chỉ thành viên trong nhóm mới có thể phản hồi.</small></div>
-              <div className="flow-stage-card"><span>Trạng thái lời mời</span>{task.assignmentStatus ? <StatusBadge value={task.assignmentStatus} /> : <strong>Chưa gửi</strong>}<small>{task.assignmentStatus === "Accepted" ? "Đã nhận việc xác lập vai trò R; không tự bắt đầu công việc." : "Chưa nhận việc thì chưa tạo vai trò R."}</small></div>
-              <div className="flow-stage-card"><span>Người thực hiện (R)</span><strong>{responsibleName ?? "Chưa có người nhận"}</strong><small>Mỗi công việc luôn có duy nhất một A: {task.accountable}.</small></div>
-            </div>
-          ) : (
-            <div className="flow-stage-grid">
-              <div className="flow-stage-card"><span>Điều kiện ứng tuyển</span><strong>{task.requiredRole ?? "Không yêu cầu vai trò"} · {task.requiredSkills?.join(", ") ?? "Không yêu cầu kỹ năng"}</strong><small>Số vị trí: {task.slots ?? 1}</small></div>
-              <div className="flow-stage-card"><span>Yêu cầu của thành viên</span>{task.requestStatus ? <StatusBadge value={task.requestStatus} /> : <strong>Chưa có yêu cầu</strong>}<small>{task.requestStatus === "Approved" ? "Quản lý đã duyệt yêu cầu." : task.requestStatus === "Pending" ? "Đang chờ duyệt; chưa tạo vai trò R." : "Chưa có thành viên đủ điều kiện gửi yêu cầu."}</small></div>
-              <div className="flow-stage-card"><span>Phân công thực hiện (R)</span><strong>{responsibleName ?? "Chưa có người nhận"}</strong><small>{task.assignmentStatus === "Accepted" ? "Đã duyệt và xác lập vai trò R." : "Chỉ duyệt khi còn vị trí trống mới tạo vai trò R."}</small></div>
-            </div>
-          )}
-          <div className="divider" />
-          <div className="section-header"><h3>Danh sách theo từng người</h3><span className="count-label">Cần {requiredPeople} · đã giữ {reservedPeople} · còn {Math.max(0, requiredPeople - reservedPeople)}</span></div>
-          {assignments.map((item) => (
-            <div className="dependency-row" key={item.id}>
-              <div><strong>{item.userName}</strong><p>Giao việc trực tiếp · {item.reason ? `Lý do: ${item.reason}` : "Chưa có lý do"}</p></div>
-              <div className="button-row"><StatusBadge kind="assignmentStatus" value={item.status} /><button className="button button-secondary" disabled>Kết thúc + lý do</button></div>
-            </div>
-          ))}
-          {requests.map((item) => (
-            <div className="dependency-row" key={item.id}>
-              <div><strong>{item.userName}</strong><p>Yêu cầu nhận việc tự do · {item.reason ? `Lý do: ${item.reason}` : "Chưa có lý do"}</p></div>
-              <div className="button-row"><StatusBadge kind="requestStatus" value={item.status} /><button className="button button-primary" disabled>Duyệt</button><button className="button button-secondary" disabled>Từ chối + lý do</button></div>
-            </div>
-          ))}
-          {assignments.length === 0 && requests.length === 0 && <p className="helper-note">Chưa có đề nghị, yêu cầu hoặc phân công nào.</p>}
-          {task.assignmentMode === "Direct" ? (
-            <div className="form-grid section-gap">
-              <label className="field">Lý do khi từ chối, đóng hoặc kết thúc<input disabled placeholder="Bắt buộc khi thực hiện thao tác" /></label>
-              <div className="button-row"><button className="button button-secondary" disabled>Gửi đề nghị trực tiếp</button><button className="button button-secondary" disabled>Đóng đề nghị đang chờ</button></div>
-            </div>
-          ) : (
-            <div className="form-grid section-gap">
-              <label className="field">Lý do khi từ chối yêu cầu hoặc đóng nhận việc<input disabled placeholder="Bắt buộc khi thực hiện thao tác" /></label>
-              <div className="button-row"><button className="button button-secondary" disabled>Đóng nhận việc tự do</button></div>
-            </div>
-          )}
-          <p className="helper-note">Quản lý kiểm tra lại vai trò, kỹ năng và số vị trí còn trống khi phê duyệt. A là người nghiệm thu, không phải quyền duyệt yêu cầu mặc định.</p>
-        </section>
-        {waitingForDependency && predecessor && (
-          <section className="panel section-gap state-panel" aria-labelledby="dependency-heading">
-            <div><p className="eyebrow">Chuỗi phụ thuộc liên hoàn (Finish-to-Start)</p><h2 id="dependency-heading">Chưa thể bắt đầu công việc</h2><p>Công việc tiền nhiệm <Link className="text-link" href={`/tasks/${predecessor.id}`}><span className="td-code">{predecessor.id}</span></Link> đang ở trạng thái <strong>{predecessor.status}</strong>. Chỉ khi tiền nhiệm được A nghiệm thu Hoàn thành thì công việc này mới được phép bắt đầu; hệ thống không tự bắt đầu thay thành viên.</p></div>
-            <button className="button button-secondary" disabled>Chưa thể bắt đầu</button>
-          </section>
-        )}
-        {task.status === "Blocked" && (
-          <section className="panel section-gap state-panel" aria-labelledby="blocker-heading">
-            <div><p className="eyebrow">Trở ngại đang mở</p><h2 id="blocker-heading">Giải quyết trở ngại trước khi gửi Nghiệm thu</h2><p>Công việc có {task.openBlockers} trở ngại đang mở. Thành viên có thể cập nhật tiến độ và báo cáo vấn đề; Quản lý theo dõi bằng chứng và hỗ trợ giải phóng trở ngại.</p></div>
-            <button className="button button-secondary" disabled>Chưa thể gửi nghiệm thu</button>
-          </section>
-        )}
-        {task.status === "In Progress" && (
-          <section className="panel section-gap state-panel" aria-labelledby="submit-review-heading">
-            <div>
-              <p className="eyebrow">Thành viên / Gửi nghiệm thu</p>
-              <h2 id="submit-review-heading">{reviewReady ? "Đủ điều kiện gửi Nghiệm thu" : "Chưa đủ điều kiện gửi Nghiệm thu"}</h2>
-              <p>Tiến độ: <strong>{task.progress}%</strong> (cần 100%) · Trở ngại mở: <strong>{task.openBlockers}</strong> (cần 0). Khi R gửi Nghiệm thu, A mới xem xét và quyết định Hoàn thành hoặc yêu cầu sửa đổi.</p>
-            </div>
-            <div className="form-grid">
-              <label className="field">Kết quả dạng văn bản<textarea rows={3} disabled placeholder="Mô tả kết quả đã hoàn thành" /></label>
-              <label className="field">Hoặc liên kết kết quả<input type="url" disabled placeholder="https://..." /></label>
-              <div className="action-with-note"><button className="button button-primary" disabled>Gửi nghiệm thu</button><small>{reviewReady ? "Sẵn sàng gửi nghiệm thu" : "Cần hoàn tất điều kiện"}</small></div>
-            </div>
-          </section>
-        )}
-        {task.status === "Review" && (
-          <section className="panel section-gap state-panel" aria-labelledby="review-heading">
-            <div><p className="eyebrow">Nghiệm thu bởi Người phê duyệt (A)</p><h2 id="review-heading">Đã nộp kết quả, chờ quyết định</h2><p>R đã gửi Nghiệm thu khi đạt {task.progress}% và không còn trở ngại. Người phê duyệt (A) là {task.accountable}; A có thể duyệt Hoàn thành hoặc trả về kèm lý do.</p></div>
-            <div className="form-grid">
-              <div><strong>Kết quả R đã nộp</strong><p>{task.reviewResultText ?? "Không có mô tả văn bản"}</p>{task.reviewResultUrl && <a className="text-link" href={task.reviewResultUrl}>Mở liên kết kết quả</a>}</div>
-              <label className="field">Lý do yêu cầu sửa đổi<input disabled placeholder="Bắt buộc khi yêu cầu sửa đổi" /></label>
-              <label className="field">Tiến độ cập nhật mới (0–99)<input type="number" min="0" max="99" disabled placeholder="Ví dụ: 80" /></label>
-              <div className="button-row"><button className="button button-primary" disabled>Nghiệm thu Đạt (Done)</button><button className="button button-secondary" disabled>Yêu cầu sửa đổi</button></div>
-            </div>
-          </section>
-        )}
+
+          {/* Right Column: People & Skills */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            {/* RACI Responsibilities & Required People */}
+            <section className="panel" aria-labelledby="raci-heading">
+              <div className="section-header">
+                <div>
+                  <p className="eyebrow">RACI / TRÁCH NHIỆM</p>
+                  <h2 id="raci-heading">Phân định nhân sự</h2>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {/* Accountable (A) */}
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 8,
+                    background: "var(--card-soft)",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                    <span
+                      style={{
+                        background: "#1f3a5f",
+                        color: "#fff",
+                        width: 22,
+                        height: 22,
+                        display: "grid",
+                        placeItems: "center",
+                        borderRadius: 4,
+                        fontSize: 11,
+                        fontWeight: 800,
+                      }}
+                    >
+                      A
+                    </span>
+                    <strong style={{ fontSize: 13 }}>Người phê duyệt (Accountable)</strong>
+                  </div>
+                  <p style={{ margin: "0 0 2px", fontSize: 13, fontWeight: 700, color: "var(--heading)" }}>
+                    {task.accountableUser?.displayName ?? "Chưa chỉ định"}
+                  </p>
+                  <small style={{ color: "var(--muted)", fontSize: 11 }}>
+                    Người duy nhất chịu trách nhiệm nghiệm thu và phê duyệt hoàn thành.
+                  </small>
+                </div>
+
+                {/* Responsible (R) */}
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 8,
+                    background: "var(--card-soft)",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                    <span
+                      style={{
+                        background: "#0f766e",
+                        color: "#fff",
+                        width: 22,
+                        height: 22,
+                        display: "grid",
+                        placeItems: "center",
+                        borderRadius: 4,
+                        fontSize: 11,
+                        fontWeight: 800,
+                      }}
+                    >
+                      R
+                    </span>
+                    <strong style={{ fontSize: 13 }}>Người thực hiện (Responsible)</strong>
+                  </div>
+
+                  {responsibleList.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {responsibleList.map((user) => (
+                        <div
+                          key={user.assignmentId || user.userId}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            fontSize: 12,
+                            padding: "4px 0",
+                            borderBottom: "1px solid var(--border)",
+                          }}
+                        >
+                          <div>
+                            <strong>{user.displayName}</strong>
+                            {user.taskRoleName ? (
+                              <span style={{ color: "var(--muted)", marginLeft: 6 }}>
+                                · {user.taskRoleName}
+                              </span>
+                            ) : null}
+                          </div>
+                          {user.confirmedAt ? (
+                            <span style={{ color: "#15803d", fontSize: 11, fontWeight: 600 }}>
+                              ✓ Đã xác nhận
+                            </span>
+                          ) : (
+                            <span style={{ color: "var(--muted)", fontSize: 11 }}>
+                              Chờ xác nhận
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : task.responsibleUserIds && task.responsibleUserIds.length > 0 ? (
+                    <p style={{ margin: 0, fontSize: 12 }}>
+                      Đã gán {task.responsibleUserIds.length} người thực hiện.
+                    </p>
+                  ) : (
+                    <p className="helper-note" style={{ margin: 0 }}>
+                      Chưa có người nhận việc (R). Trách nhiệm R được xác lập khi thành viên chấp nhận đề nghị hoặc được duyệt nhận việc.
+                    </p>
+                  )}
+                </div>
+
+                {/* Dedicated Required People Editor */}
+                {canUpdatePeople ? (
+                  <RequiredPeopleEditor
+                    taskId={task.id}
+                    initialPeople={task.requiredPeople}
+                    version={task.version}
+                    occupiedSlots={task.occupiedSlots}
+                  />
+                ) : (
+                  <div className="task-required-people-box" id="required-people">
+                    <h3>Số lượng nhân sự cần thực hiện</h3>
+                    <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--text-2)" }}>
+                      Hiện tại cần <strong>{task.requiredPeople}</strong> người
+                      {typeof task.occupiedSlots === "number"
+                        ? ` (${task.occupiedSlots} vị trí đã sử dụng hoặc đang giữ chỗ)`
+                        : ""}
+                      .
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Role & Skill requirements */}
+            <section className="panel" aria-labelledby="skills-heading">
+              <div className="section-header">
+                <div>
+                  <p className="eyebrow">YÊU CẦU CHUYÊN MÔN</p>
+                  <h2 id="skills-heading">Vai trò & Kỹ năng yêu cầu</h2>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
+                    Vai trò chuyên môn (Roles)
+                  </span>
+                  {task.requiredRoleIds && task.requiredRoleIds.length > 0 ? (
+                    <div className="task-pill-list">
+                      {task.requiredRoleIds.map((roleId) => (
+                        <span className="task-pill" key={roleId}>
+                          {labelFor(roleId, options.roles)}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="helper-note" style={{ margin: 0 }}>
+                      Không bắt buộc vai trò cụ thể.
+                    </p>
+                  )}
+                </div>
+
+                <div className="divider" />
+
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
+                    Kỹ năng yêu cầu (Skills)
+                  </span>
+                  {task.requiredSkillIds && task.requiredSkillIds.length > 0 ? (
+                    <div className="task-pill-list">
+                      {task.requiredSkillIds.map((skillId) => (
+                        <span className="task-pill" key={skillId}>
+                          {labelFor(skillId, options.skills)}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="helper-note" style={{ margin: 0 }}>
+                      Không bắt buộc kỹ năng cụ thể.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
       </div>
     </AppShell>
   );

@@ -20,12 +20,16 @@ import {
   ArrowLeftRight,
   Menu,
   X,
+  Mail,
+  UsersRound,
+  Tags,
+  CalendarClock,
 } from "lucide-react";
 
 interface NavItem {
   href: string;
   label: string;
-  group: "Manager" | "Member";
+  group: "Manager" | "Member" | "Organization";
   team: string;
   icon: (active: boolean) => ReactNode;
 }
@@ -73,6 +77,34 @@ const navigation: NavItem[] = [
     team: "Đội ngũ Thực thi",
     icon: (active) => <Inbox size={18} strokeWidth={active ? 2.2 : 1.8} />,
   },
+  {
+    href: "/invitations",
+    label: "Lời mời Workspace",
+    group: "Organization",
+    team: "Tổ chức",
+    icon: (active) => <Mail size={18} strokeWidth={active ? 2.2 : 1.8} />,
+  },
+  {
+    href: "/teams",
+    label: "Team & Main Role",
+    group: "Organization",
+    team: "Tổ chức",
+    icon: (active) => <UsersRound size={18} strokeWidth={active ? 2.2 : 1.8} />,
+  },
+  {
+    href: "/my-skills",
+    label: "Kỹ năng của tôi",
+    group: "Organization",
+    team: "Tổ chức",
+    icon: (active) => <Tags size={18} strokeWidth={active ? 2.2 : 1.8} />,
+  },
+  {
+    href: "/capacity",
+    label: "Định mức tuần",
+    group: "Organization",
+    team: "Tổ chức",
+    icon: (active) => <CalendarClock size={18} strokeWidth={active ? 2.2 : 1.8} />,
+  },
 ];
 
 function resolveScreenInfo(pathname: string): { screen: string; team: string } {
@@ -119,11 +151,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     e.preventDefault();
     const q = searchQuery.trim();
     if (!q) return;
-    if (/^TASK-\d+/i.test(q)) {
-      router.push(`/tasks/${q.toUpperCase()}`);
-    } else {
-      router.push(`/tasks`);
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        q,
+      );
+    if (isUuid) {
+      router.push(`/tasks/${q}`);
     }
+    // Không chuyển hướng khi nhập chữ bất kỳ — tìm kiếm theo tiêu đề chưa được hỗ trợ.
   }
 
   async function handleLogout() {
@@ -179,10 +214,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Sidebar Nav */}
         <nav aria-label="Điều hướng chính" className="sidebar-nav">
-          {(["Manager", "Member"] as const).map((group) => (
+          {(["Manager", "Member", "Organization"] as const).map((group) => (
             <div className="nav-group" key={group}>
               <p className="nav-group-title">
-                {group === "Manager" ? "ĐIỀU HÀNH DỰ ÁN" : "TÁC NGHIỆP TRỰC TIẾP"}
+                {group === "Manager"
+                  ? "ĐIỀU HÀNH DỰ ÁN"
+                  : group === "Member"
+                    ? "TÁC NGHIỆP TRỰC TIẾP"
+                    : "TỔ CHỨC & NĂNG LỰC"}
               </p>
               <ul className="nav-list">
                 {navigation
@@ -276,10 +315,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ref={searchInputRef}
                 type="search"
                 className="topbar-search-input"
-                placeholder="Tìm mã task (VD: TASK-103)..."
+                placeholder="Mã công việc (UUID)"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Tìm kiếm công việc"
+                aria-label="Mở công việc theo ID"
+                title="Chỉ hỗ trợ tra cứu bằng UUID công việc. Tìm kiếm theo tiêu đề chưa sẵn sàng."
               />
               <kbd className="topbar-search-kbd">Ctrl+K</kbd>
             </form>
