@@ -67,6 +67,7 @@ const UNSUPPORTED_FILTERS = [
 interface LockedTask {
   id: string;
   team_id: string;
+  milestone_id: string | null;
   status: string;
   deadline_type: 'FIXED' | 'FLEXIBLE';
   version: number;
@@ -214,7 +215,9 @@ export class TaskService {
         input.accountableUserId,
       );
       if (input.milestoneId !== undefined) {
-        await assertMilestone(tx, workspaceId, input.teamId, input.milestoneId);
+        const milestones = await lockMilestones(tx, [input.milestoneId]);
+        assertMilestone(milestones, workspaceId, input.teamId, input.milestoneId);
+        assertMilestoneOpen(milestones, [input.milestoneId]);
       }
       const roleIds = input.requiredRoleIds ?? [];
       const skillIds = input.requiredSkillIds ?? [];
@@ -273,12 +276,21 @@ export class TaskService {
   ) {
     return this.prisma.$transaction(async (tx) => {
       const locked = await lockTask(tx, taskId);
-      if (input.milestoneId !== undefined && input.milestoneId !== null) {
-        await assertMilestone(
-          tx,
+      // M-05: chỉ khi đổi milestone thật mới khóa và kiểm cả milestone cũ lẫn mới; gửi lại milestone đang có là no-op.
+      const movedMilestoneIds =
+        input.milestoneId !== undefined &&
+        input.milestoneId !== locked.milestone_id
+          ? [locked.milestone_id, input.milestoneId].filter(
+              (id): id is string => id !== null,
+            )
+          : [];
+      const milestones = await lockMilestones(tx, movedMilestoneIds);
+      if (movedMilestoneIds.includes(input.milestoneId as string)) {
+        assertMilestone(
+          milestones,
           access.workspaceId,
           locked.team_id,
-          input.milestoneId,
+          input.milestoneId as string,
         );
       }
       await assertLabels(
@@ -291,6 +303,7 @@ export class TaskService {
         throw versionConflict(locked.version);
       }
       assertNotDone(locked.status);
+      assertMilestoneOpen(milestones, movedMilestoneIds);
 
       const current = await tx.task.findUniqueOrThrow({
         where: { id: taskId },
@@ -433,7 +446,7 @@ export class TaskService {
 
 async function lockTask(tx: Db, taskId: string): Promise<LockedTask> {
   const [row] = await tx.$queryRaw<LockedTask[]>`
-    SELECT id, team_id, status::text AS status, deadline_type::text AS deadline_type, version
+    SELECT id, team_id, milestone_id, status::text AS status, deadline_type::text AS deadline_type, version
     FROM tasks WHERE id = ${taskId}::uuid FOR UPDATE`;
   if (!row) {
     throw new ApiException(
@@ -488,32 +501,68 @@ async function assertAccountableManager(
   }
 }
 
+interface LockedMilestone {
+  id: string;
+  team_id: string;
+  workspace_id: string;
+  status: string;
+}
+
 /**
- * Milestone không có hoặc thuộc workspace khác là tham chiếu sai (400); cùng workspace nhưng khác team là 422.
- * Khóa milestone FOR SHARE để không gán task vào lúc MilestoneService đang xác nhận hoàn thành.
+ * Khóa FOR SHARE các milestone theo thứ tự id (tránh deadlock giữa hai request chuyển task ngược chiều).
+ * MilestoneService.confirm khóa FOR UPDATE nên không gán, gỡ hay chuyển task được giữa lúc nó đếm và lúc ghi
+ * COMPLETED; trạng thái đọc ở đây là bản đã commit sau khi chờ khóa.
  */
-async function assertMilestone(
+async function lockMilestones(
   tx: Db,
+  ids: string[],
+): Promise<Map<string, LockedMilestone>> {
+  if (ids.length === 0) return new Map();
+  const rows = await tx.$queryRaw<LockedMilestone[]>`
+    SELECT m.id, m.team_id, t.workspace_id, m.status::text AS status
+    FROM milestones m JOIN teams t ON t.id = m.team_id
+    WHERE m.id = ANY(${[...new Set(ids)].sort()}::uuid[])
+    ORDER BY m.id FOR SHARE OF m`;
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** Milestone không có hoặc thuộc workspace khác là tham chiếu sai (400); cùng workspace nhưng khác team là 422. */
+function assertMilestone(
+  milestones: Map<string, LockedMilestone>,
   workspaceId: string,
   teamId: string,
   milestoneId: string,
-): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM milestones WHERE id = ${milestoneId}::uuid FOR SHARE`;
-  const milestone = await tx.milestone.findUnique({
-    where: { id: milestoneId },
-    select: { teamId: true, team: { select: { workspaceId: true } } },
-  });
-  if (milestone?.team.workspaceId !== workspaceId) {
+): void {
+  const milestone = milestones.get(milestoneId);
+  if (milestone?.workspace_id !== workspaceId) {
     throw referenceError(
       'milestoneId',
       'Không tìm thấy milestone được yêu cầu.',
     );
   }
-  if (milestone.teamId !== teamId) {
+  if (milestone.team_id !== teamId) {
     throw new ApiException(
       'MILESTONE_TEAM_MISMATCH',
       422,
       'Milestone phải thuộc cùng team với task.',
+    );
+  }
+}
+
+/** M-05 (CWRM-39 #10349): tập task của milestone COMPLETED không đổi được, cả gán vào lẫn gỡ ra. */
+function assertMilestoneOpen(
+  milestones: Map<string, LockedMilestone>,
+  ids: string[],
+): void {
+  const completed = ids.find(
+    (id) => milestones.get(id)?.status === 'COMPLETED',
+  );
+  if (completed) {
+    throw new ApiException(
+      'INVALID_STATE_TRANSITION',
+      422,
+      'Milestone đã COMPLETED nên không gán thêm, gỡ hay chuyển task được.',
+      { milestoneId: completed, milestoneStatus: 'COMPLETED' },
     );
   }
 }

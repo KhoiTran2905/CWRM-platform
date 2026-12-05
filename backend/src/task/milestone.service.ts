@@ -156,9 +156,10 @@ export class MilestoneService {
   }
 
   /**
-   * M-04: chỉ xác nhận khi READY (có task và mọi task DONE). Khóa milestone FOR UPDATE (chặn task mới được gán vào,
-   * vì TaskService khóa milestone FOR SHARE) và khóa các task đang thuộc milestone FOR SHARE (chặn gỡ task hay đổi
-   * status giữa lúc đếm và lúc ghi).
+   * M-04: chỉ xác nhận khi READY (có task và mọi task DONE). Khóa milestone FOR UPDATE; TaskService khóa milestone
+   * FOR SHARE khi gán, gỡ hay chuyển task, nên tập task không đổi giữa lúc đếm và lúc ghi COMPLETED.
+   * Không khóa task ở đây để không deadlock với TaskService (task FOR UPDATE rồi mới tới milestone).
+   * API đổi status task (WP khác) cũng phải khóa milestone FOR SHARE như vậy.
    */
   confirm(
     milestoneId: string,
@@ -170,7 +171,7 @@ export class MilestoneService {
       if (current.version !== input.expectedVersion) {
         throw versionConflict(current.version);
       }
-      const counts = await countLockedTasks(tx, milestoneId);
+      const counts = await countOne(tx, milestoneId);
       const status = derivedStatus(current, counts);
       if (status !== 'READY') {
         throw new ApiException(
@@ -220,18 +221,6 @@ async function lockMilestone(tx: Db, milestoneId: string) {
     where: { id: milestoneId },
     select: MILESTONE_SELECT,
   });
-}
-
-async function countLockedTasks(
-  tx: Db,
-  milestoneId: string,
-): Promise<TaskCounts> {
-  const rows = await tx.$queryRaw<Array<{ status: string }>>`
-    SELECT status::text AS status FROM tasks WHERE milestone_id = ${milestoneId}::uuid FOR SHARE`;
-  return {
-    doneTaskCount: rows.filter((row) => row.status === 'DONE').length,
-    totalTaskCount: rows.length,
-  };
 }
 
 async function countTasks(

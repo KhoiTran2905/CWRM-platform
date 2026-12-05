@@ -197,13 +197,14 @@ Quyết định PM cho các điểm contract 0.3.4-draft chưa quy định (CWRM
 7. C34-07: Member chỉ thấy task của team mình là thành viên ACTIVE. Lọc theo `teamId` ngoài phạm vi hoặc không tồn tại trả 200 với trang rỗng, không lộ tên team hay số task. Caller không có membership ACTIVE trong workspace nhận 404. Bộ lọc chưa hỗ trợ vẫn trả 422 `FILTER_NOT_AVAILABLE`, không dùng 200 rỗng để che.
 8. C34-08 (CWRM-34 #10268, 01/12/2026): `description` tối đa 10000 ký tự ở cả tạo và sửa (không trim; `null` khi sửa là xóa mô tả). `reason` dài 1–2000 ký tự tính sau khi bỏ khoảng trắng đầu và cuối. Độ dài đếm theo ký tự (code point), giống `maxLength` của OpenAPI. Vượt giới hạn trả 400 `VALIDATION_ERROR` theo đúng trường, không cắt chuỗi, không đổi dữ liệu và không ghi audit. Đây là giới hạn kích thước đầu vào; cột DB vẫn là `TEXT`.
 
-Milestone (WP-015B) theo đề xuất M-01–M-08 ở revision `0.3.6-draft` (CWRM-39 #10337, chờ PM duyệt):
+Milestone (WP-015B, CWRM-43) theo M-01–M-08 PM duyệt ở CWRM-39 #10349 (M-05 đã điều chỉnh), revision `0.3.6-draft` chưa phát hành:
 
 - Quyền: list theo `TEAM_ACCESS` (Manager của workspace hoặc thành viên ACTIVE của team; ngoài phạm vi 404). Tạo, sửa, xác nhận cần Manager; Member trong team nhận 403, ngoài team 404.
-- Chỉ lưu `OPEN`/`COMPLETED`; `READY`, `doneTaskCount`, `totalTaskCount` tính khi đọc. READY khi có ít nhất một task và mọi task DONE. COMPLETED giữ nguyên kể cả khi sau đó có task mới được gán vào.
+- Chỉ lưu `OPEN`/`COMPLETED`; `READY`, `doneTaskCount`, `totalTaskCount` tính khi đọc. READY khi có ít nhất một task và mọi task DONE. COMPLETED không quay lại trạng thái khác.
 - `name` 1–160 ký tự sau trim, `description` tối đa 10000 (chuỗi rỗng lưu null; PATCH thiếu `description` thì giữ nguyên), `deadlineAt` phải có múi giờ. PATCH bắt buộc `expectedVersion` (M-01).
 - Sửa milestone COMPLETED, hoặc xác nhận khi chưa READY hay đã COMPLETED, trả 422 `INVALID_STATE_TRANSITION`. Thứ tự kiểm: quyền, `expectedVersion` (409), trạng thái. PATCH no-op không tăng version, không ghi audit.
-- Xác nhận khóa milestone `FOR UPDATE` và các task thuộc milestone `FOR SHARE`; tạo/sửa task có `milestoneId` khóa milestone `FOR SHARE`, nên không gán task vào được giữa lúc đếm và lúc ghi COMPLETED.
+- M-05: tạo task vào milestone COMPLETED, hoặc sửa task để chuyển vào hay ra khỏi milestone COMPLETED, trả 422 `INVALID_STATE_TRANSITION` (`details.milestoneId`, `details.milestoneStatus`) và không ghi gì. Gửi lại đúng milestone đang có là no-op. Thứ tự kiểm ở `PATCH /tasks/{taskId}`: tham chiếu, `expectedVersion`, task DONE, milestone COMPLETED, lý do, no-op.
+- Khóa: xác nhận khóa milestone `FOR UPDATE`; tạo/sửa task khi đổi milestone khóa milestone cũ và mới `FOR SHARE` theo thứ tự id. Vì vậy tập task không đổi được giữa lúc đếm và lúc ghi COMPLETED, và không có deadlock. API đổi status task (WP khác) cũng phải khóa milestone như vậy.
 - Audit `MILESTONE_CREATED`, `MILESTONE_UPDATED`, `MILESTONE_COMPLETED`. Migration `20261205000000_wp015b_milestone` thêm `status`, `confirmed_at`, `confirmed_by_user_id`, `version` và CHECK: COMPLETED đi cùng đủ hai mốc xác nhận.
 
 Mọi mốc thời gian nghiệp vụ (`respondedAt`, `declaredAt`, `approvedAt`, `audit_logs.created_at`...) lấy từ đồng hồ của ứng dụng (`src/common/clock.ts`), không lấy từ `now()` của PostgreSQL. `audit_logs` có trigger chặn UPDATE/DELETE; mọi thay đổi ở trên đều ghi audit trong cùng transaction.

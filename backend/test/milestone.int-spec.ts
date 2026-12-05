@@ -318,7 +318,7 @@ describe('WP-015B · Milestone API với PostgreSQL', () => {
   });
 
   describe('POST /milestones/{milestoneId}/confirm-completion', () => {
-    it('chỉ xác nhận khi READY; ghi confirmedAt/By, COMPLETED không sửa được và giữ nguyên khi thêm task', async () => {
+    it('chỉ xác nhận khi READY; ghi confirmedAt/By; COMPLETED không sửa được', async () => {
       const { manager, member, contentTeam } = await setup();
       const milestone = await createMilestone(manager, contentTeam);
       const confirm = (expectedVersion: number, actor = manager) =>
@@ -360,19 +360,130 @@ describe('WP-015B · Milestone API với PostgreSQL', () => {
         })
         .expect(422);
 
-      await createTask(manager, contentTeam, milestone.id);
-      const list = await api(app, manager)
-        .get(`/teams/${contentTeam}/milestones`)
-        .expect(200);
-      expect(list.body.items[0]).toMatchObject({
-        status: 'COMPLETED',
-        doneTaskCount: 2,
-        totalTaskCount: 3,
-      });
       expect(await auditActions(prisma, milestone.id)).toEqual([
         'MILESTONE_CREATED',
         'MILESTONE_COMPLETED',
       ]);
+    });
+  });
+
+  describe('M-05: tập task của milestone COMPLETED không đổi được', () => {
+    async function completedMilestone(manager: TestUser, teamId: string) {
+      const milestone = await createMilestone(manager, teamId);
+      const taskId = await createTask(manager, teamId, milestone.id);
+      await markDone(taskId);
+      await api(app, manager)
+        .post(`/milestones/${milestone.id}/confirm-completion`)
+        .send({ expectedVersion: 1 })
+        .expect(200);
+      return { milestoneId: milestone.id, taskId };
+    }
+
+    it('tạo task vào milestone COMPLETED hoặc chuyển task vào đó trả 422, không ghi gì', async () => {
+      const { manager, contentTeam } = await setup();
+      const { milestoneId } = await completedMilestone(manager, contentTeam);
+      const open = await createMilestone(manager, contentTeam, { name: 'Mở' });
+      const taskCount = await prisma.task.count();
+
+      const created = await api(app, manager)
+        .post('/tasks')
+        .send({
+          teamId: contentTeam,
+          title: 'Thêm vào',
+          accountableUserId: manager.id,
+          priority: 'MEDIUM',
+          deadlineAt: '2026-12-15T10:00:00Z',
+          deadlineType: 'FLEXIBLE',
+          requiredPeople: 1,
+          assignmentMode: 'DIRECT',
+          milestoneId,
+        })
+        .expect(422);
+      expect(created.body.error).toMatchObject({
+        code: 'INVALID_STATE_TRANSITION',
+        details: { milestoneId, milestoneStatus: 'COMPLETED' },
+      });
+      expect(await prisma.task.count()).toBe(taskCount);
+
+      const other = await createTask(manager, contentTeam, open.id);
+      await api(app, manager)
+        .patch(`/tasks/${other}`)
+        .send({ expectedVersion: 1, milestoneId })
+        .expect(422);
+      const unchanged = await api(app, manager)
+        .get(`/tasks/${other}`)
+        .expect(200);
+      expect(unchanged.body).toMatchObject({
+        milestoneId: open.id,
+        version: 1,
+      });
+      expect(await auditActions(prisma, other)).toEqual(['TASK_CREATED']);
+    });
+
+    it('gỡ task khỏi milestone COMPLETED trả 422; gửi lại đúng milestone đang có là no-op', async () => {
+      const { manager, contentTeam } = await setup();
+      const { milestoneId, taskId } = await completedMilestone(
+        manager,
+        contentTeam,
+      );
+      // Chưa có API mở lại task: đưa về TO_DO trong DB để mô phỏng task không còn DONE.
+      await prisma.task.update({
+        where: { id: taskId },
+        data: { status: 'TO_DO', progress: 0, completedAt: null },
+      });
+      const removed = await api(app, manager)
+        .patch(`/tasks/${taskId}`)
+        .send({ expectedVersion: 1, milestoneId: null })
+        .expect(422);
+      expect(removed.body.error.details).toEqual({
+        milestoneId,
+        milestoneStatus: 'COMPLETED',
+      });
+      const same = await api(app, manager)
+        .patch(`/tasks/${taskId}`)
+        .send({ expectedVersion: 1, milestoneId })
+        .expect(200);
+      expect(same.body).toMatchObject({ milestoneId, version: 1 });
+    });
+
+    it('xác nhận và gán task chạy đồng thời: không bao giờ cả hai cùng thành công', async () => {
+      const { manager, contentTeam } = await setup();
+      for (let round = 0; round < 5; round += 1) {
+        const milestone = await createMilestone(manager, contentTeam, {
+          name: `Vòng ${round}`,
+        });
+        await markDone(await createTask(manager, contentTeam, milestone.id));
+        const [confirm, create] = await Promise.all([
+          api(app, manager)
+            .post(`/milestones/${milestone.id}/confirm-completion`)
+            .send({ expectedVersion: 1 }),
+          api(app, manager)
+            .post('/tasks')
+            .send({
+              teamId: contentTeam,
+              title: 'Chen vào',
+              accountableUserId: manager.id,
+              priority: 'MEDIUM',
+              deadlineAt: '2026-12-15T10:00:00Z',
+              deadlineType: 'FLEXIBLE',
+              requiredPeople: 1,
+              assignmentMode: 'DIRECT',
+              milestoneId: milestone.id,
+            }),
+        ]);
+        expect([confirm.status, create.status]).toEqual(
+          confirm.status === 200 ? [200, 422] : [422, 201],
+        );
+        const stored = await prisma.milestone.findUniqueOrThrow({
+          where: { id: milestone.id },
+          select: { status: true, _count: { select: { tasks: true } } },
+        });
+        expect(stored).toEqual(
+          confirm.status === 200
+            ? { status: 'COMPLETED', _count: { tasks: 1 } }
+            : { status: 'OPEN', _count: { tasks: 2 } },
+        );
+      }
     });
   });
 
