@@ -543,3 +543,32 @@ PM duyệt nội dung delta tại `2e72344` và phê duyệt C34-09.5a–09.5f. 
 - **Trạng thái phiên bản** trong `info.description`: 0.3.5-draft ghi quyết định #10300 và điều kiện thành baseline. 0.3.4-draft ghi đã thành baseline trên main tại `615d63f`.
 - **Baseline:** `main` có PR #11 tại `42dfbb7` vẫn ghi `0.3.4-draft`. Sau khi PM xác nhận SHA cuối và PR #15 có Approve, merge PR #15 để `main` dùng `0.3.5-draft` (C34-09.5d, C34-09.5e). Thứ tự còn lại: PR #13 rồi PR #14.
 - **Giữ Pending/BLOCKED:** ca Milestone (C34-04.6, chờ WP-015B), Assignment và `occupiedSlots` thực tế (C34-06.5), smoke trên main (C34-09.5f).
+
+## Revision 0.3.6-draft — Milestone API cho WP-015B (05/12/2026)
+
+**Trạng thái:** Review Candidate, chờ PM duyệt M-01–M-08 (đề xuất ở CWRM-39 #10337) và Hiệp/Ban review. Nhánh `feature/CWRM-34-contract-0.3.6-draft` tách từ `main` `be40b92` (đang dùng `0.3.5-draft`). Build đối chiếu: nhánh `feature/CWRM-34-milestone-api`, xếp chồng lên nhánh này, merge sau.
+
+**Phạm vi:** `listMilestones`, `createMilestone`, `updateMilestone`, `confirmMilestoneCompletion` và các schema `Milestone`, `MilestoneCreateRequest`, `MilestonePatchRequest`. Không thêm path, mã lỗi hay `x-permission`. ERD thêm cột `milestones.version` mà schema `Milestone` của API đã có từ trước. Architecture không đổi.
+
+### Vì sao cần revision
+
+Contract `0.3.5-draft` có schema Milestone với `version`, nhưng `MilestonePatchRequest` không có `expectedVersion`, trái nguyên tắc "ghi có expectedVersion" trong `info.description`. Contract cũng chưa ghi giới hạn trường, thứ tự kiểm, hay việc có sửa được milestone COMPLETED không. ERD liệt kê cột của `milestones` nhưng thiếu `version`.
+
+### Truy vết M-01–M-08
+
+| Quy tắc | Contract | Build |
+|---|---|---|
+| M-01 `expectedVersion` bắt buộc khi PATCH, lệch trả 409 | `MilestonePatchRequest.expectedVersion`; `updateMilestone` thêm response 409, 422 | `MilestonePatchRequest` DTO; `test:int` kiểm thiếu trường (400) và version cũ (409) |
+| M-02 `name` 1–160 sau trim, `description` ≤ 10000, chuỗi rỗng là xóa, PATCH thiếu `description` thì giữ nguyên | Mô tả các trường của hai schema request | `CharacterLength`, đếm theo code point như C34-08 |
+| M-03 sửa COMPLETED trả 422 `INVALID_STATE_TRANSITION` | Mô tả `updateMilestone` | `MilestoneService.update` |
+| M-04 xác nhận khi chưa READY hoặc đã COMPLETED trả 422; quyền → version → trạng thái | Mô tả `confirmMilestoneCompletion` | `MilestoneService.confirm`, khóa milestone và task |
+| M-05 COMPLETED không tự quay lại; Task API không đổi | `Milestone.status`; mô tả `confirmMilestoneCompletion` | Chỉ lưu OPEN/COMPLETED, READY suy ra khi đọc |
+| M-06 list theo `deadlineAt` tăng dần rồi `id` | Mô tả `listMilestones` | `orderBy` |
+| M-07 TEAM_ACCESS cho list; Member 403, ngoài phạm vi 404 cho ghi | Mô tả ba operation | Guard scope `team`/`milestone` |
+| M-08 audit trong cùng transaction; no-op không tăng version, không audit | Mô tả ba operation ghi | `AuditService.append` trong transaction |
+
+### Minh chứng
+
+- `redocly lint` 2.x (recommended): hợp lệ, 3 cảnh báo, giống baseline `0.3.5-draft`. Ba sơ đồ Mermaid của ERD render được bằng `mermaid-cli`.
+- Build ở PR backend (nhánh `feature/CWRM-34-milestone-api`): lint, typecheck, build đạt; unit 79/79, e2e 4/4; `test:int` 65/65 (57 cũ + 8 ca Milestone, gồm C34-04.6) với PostgreSQL 17; 4 migration trên DB trống; seed chạy 2 lần đạt.
+

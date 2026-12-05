@@ -1,8 +1,10 @@
 openapi: 3.0.3
 info:
   title: CWRM API
-  version: 0.3.5-draft
+  version: 0.3.6-draft
   description: |
+    Trạng thái phiên bản 0.3.6-draft: Review Candidate cho WP-015B (Milestone API) theo đề xuất M-01–M-08 ở CWRM-39 #10337 (05/12/2026), chờ PM duyệt. Chỉ sửa listMilestones, createMilestone, updateMilestone, confirmMilestoneCompletion và các schema Milestone, MilestoneCreateRequest, MilestonePatchRequest. Thay đổi schema duy nhất: MilestonePatchRequest thêm expectedVersion bắt buộc (M-01) cùng response 409/422 của updateMilestone; còn lại là mô tả và giới hạn độ dài. Không thêm path, mã lỗi hay x-permission. Xây trên 0.3.5-draft dưới đây.
+
     Trạng thái phiên bản 0.3.5-draft: revision Task CRUD Core theo 37 quy tắc C34-01–C34-07 (PM duyệt hướng hoàn thiện ở CWRM-34 #10233, 28/11/2026; C33-05.4) và giới hạn độ dài C34-08 (CWRM-34 #10268, 01/12/2026). Chỉ sửa mô tả và giới hạn của listTasks, createTask, getTask, updateTask, updateTaskRequiredPeople cùng các schema request của chúng; không thêm path, mã lỗi hay trường. PM chấp nhận nội dung 37 quy tắc và cho chuẩn bị phát hành ở CWRM-34 #10268 (C34-09.1, C34-09.3), rồi phê duyệt phát hành ở CWRM-34 #10300 (03/12/2026, C34-09.5a–09.5f). Bản này thành baseline khi PR #15 được merge vào main, sau khi PM xác nhận SHA cuối (C34-09.5c, C34-09.5d). Phát hành contract không phải nghiệm thu WP-015A. Ca phụ thuộc Milestone, Assignment và occupiedSlots thực tế vẫn Pending/BLOCKED (C34-09.5f). Xây trên 0.3.4-draft dưới đây.
 
     Trạng thái phiên bản 0.3.4-draft: được PM nghiệm thu nội dung ngày 30/11/2026 (CWRM-33 #10245, C33-05.1) trong phạm vi P-01–P-03 và C33-01–C33-04; thành baseline trên main khi PR #10 được merge ngày 03/12/2026 (merge commit 615d63f, C33-05.3). Nghiệm thu contract không phải nghiệm thu implementation. Guard R khi gỡ hoặc vô hiệu hóa membership còn Pending theo WP-024A/B và WP-026. Các bổ sung contract Task CRUD theo CWRM-34 #10233 thuộc revision 0.3.5-draft, không nằm trong bản này (C33-05.4).
@@ -720,7 +722,7 @@ paths:
       operationId: listMilestones
       tags: [Task]
       summary: Liệt kê milestone
-      description: Quyền TEAM_ACCESS.
+      description: Quyền TEAM_ACCESS (Manager của workspace chứa team, hoặc thành viên ACTIVE của team); không đạt trả 404 như team không tồn tại (M-07, C33-02.1). Sắp theo deadlineAt tăng dần, cùng hạn theo id (M-06). status, doneTaskCount và totalTaskCount tính khi đọc.
       x-permission: TEAM_ACCESS
       parameters:
         - {$ref: '#/components/parameters/Page'}
@@ -736,7 +738,7 @@ paths:
       operationId: createMilestone
       tags: [Task]
       summary: Tạo milestone
-      description: Quyền WORKSPACE_MANAGER.
+      description: Quyền WORKSPACE_MANAGER; Member của team nhận 403, người không thấy team nhận 404 (M-07). Milestone mới ở OPEN, version 1. Giới hạn trường theo M-02 (xem MilestoneCreateRequest); sai trả 400 VALIDATION_ERROR theo trường. Ghi audit MILESTONE_CREATED trong cùng transaction (M-08).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MilestoneCreateRequest'}}}}
       responses:
@@ -754,7 +756,7 @@ paths:
       operationId: updateMilestone
       tags: [Task]
       summary: Sửa milestone
-      description: Quyền WORKSPACE_MANAGER.
+      description: Quyền WORKSPACE_MANAGER; Member của team nhận 403, ngoài phạm vi 404 (M-07). Thay name và deadlineAt; thiếu description thì giữ nguyên, chuỗi rỗng thì xóa (M-02). Thứ tự kiểm theo cách của updateTask - quyền, expectedVersion (version cũ trả 409 VERSION_CONFLICT kể cả khi payload giống hiện tại, M-01), trạng thái (milestone COMPLETED trả 422 INVALID_STATE_TRANSITION, M-03), rồi no-op. Thay đổi thật tăng version đúng 1 và ghi audit MILESTONE_UPDATED trong cùng transaction; no-op trả 200, giữ version, không ghi audit (M-08).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MilestonePatchRequest'}}}}
       responses:
@@ -763,6 +765,8 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /milestones/{milestoneId}/confirm-completion:
@@ -774,6 +778,7 @@ paths:
       summary: Xác nhận hoàn thành milestone
       description: |
         Quyền WORKSPACE_MANAGER. Chỉ xác nhận khi milestone READY: có ít nhất một task và mọi task đều DONE. Ghi confirmedAt, confirmedByUserId; milestone COMPLETED không tự quay lại trạng thái khác.
+        Quy tắc 0.3.6-draft (đề xuất M-04, M-05, M-08, CWRM-39 #10337). Thứ tự kiểm - quyền, expectedVersion (409 VERSION_CONFLICT), trạng thái. Milestone chưa READY (chưa có task hoặc còn task chưa DONE) hoặc đã COMPLETED trả 422 INVALID_STATE_TRANSITION, details gồm currentStatus, doneTaskCount, totalTaskCount. Xác nhận thành công tăng version đúng 1 và ghi audit MILESTONE_COMPLETED trong cùng transaction. Backend khóa milestone và các task của nó trong transaction, nên không có task nào được gán vào, gỡ ra hay đổi trạng thái giữa lúc kiểm READY và lúc ghi COMPLETED. Sau khi COMPLETED, task vẫn gán được vào milestone theo createTask/updateTask; milestone giữ COMPLETED và doneTaskCount/totalTaskCount đếm theo số thật.
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -2743,7 +2748,7 @@ components:
         name: {type: string}
         description: {type: string, nullable: true}
         deadlineAt: {type: string, format: date-time}
-        status: {type: string, enum: [OPEN, READY, COMPLETED], description: 'READY do hệ thống suy ra khi có task và mọi task DONE; COMPLETED do Manager xác nhận.'}
+        status: {type: string, enum: [OPEN, READY, COMPLETED], description: 'READY do hệ thống suy ra khi có task và mọi task DONE; COMPLETED do Manager xác nhận và giữ nguyên dù sau đó có task mới hay task chưa DONE (M-05).'}
         doneTaskCount: {type: integer, minimum: 0}
         totalTaskCount: {type: integer, minimum: 0}
         confirmedAt: {type: string, format: date-time, nullable: true}
@@ -2753,16 +2758,17 @@ components:
       type: object
       required: [name, deadlineAt]
       properties:
-        name: {type: string}
-        description: {type: string}
-        deadlineAt: {type: string, format: date-time}
+        name: {type: string, minLength: 1, maxLength: 160, description: 'M-02 - backend bỏ khoảng trắng đầu và cuối rồi mới đếm; minLength/maxLength áp lên chuỗi đã trim, chuỗi chỉ có khoảng trắng bị từ chối. Độ dài đếm theo ký tự (code point).'}
+        description: {type: string, maxLength: 10000, description: 'M-02 - không trim; chuỗi rỗng nghĩa là không có mô tả (lưu null).'}
+        deadlineAt: {type: string, format: date-time, description: 'Phải có giờ và múi giờ; lưu UTC.'}
     MilestonePatchRequest:
       type: object
-      required: [name, deadlineAt]
+      required: [name, deadlineAt, expectedVersion]
       properties:
-        name: {type: string}
-        description: {type: string}
-        deadlineAt: {type: string, format: date-time}
+        name: {type: string, minLength: 1, maxLength: 160, description: 'Như MilestoneCreateRequest.name.'}
+        description: {type: string, maxLength: 10000, description: 'M-02 - thiếu trường thì giữ nguyên mô tả; chuỗi rỗng thì xóa mô tả.'}
+        deadlineAt: {type: string, format: date-time, description: 'Phải có giờ và múi giờ; lưu UTC.'}
+        expectedVersion: {type: integer, minimum: 1, description: 'M-01 - version đang thấy của milestone; lệch trả 409 VERSION_CONFLICT.'}
     TaskStatus:
       type: string
       enum: [TO_DO, IN_PROGRESS, BLOCKED, REVIEW, DONE]

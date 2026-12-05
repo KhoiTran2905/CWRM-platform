@@ -104,6 +104,7 @@ erDiagram
         VARCHAR status
         TIMESTAMPTZ confirmed_at
         UUID confirmed_by_user_id FK
+        INTEGER version
     }
     tasks {
         UUID id PK
@@ -280,7 +281,7 @@ Mọi bảng có `id UUID PK`. Bảng nghiệp vụ có `created_at TIMESTAMPTZ 
 
 | Bảng | Cột (kiểu; null; khóa) | Ghi chú |
 |---|---|---|
-| milestones | team_id UUID NN FK; name VARCHAR(160) NN; description TEXT ?; deadline_at TIMESTAMPTZ NN; confirmed_at TIMESTAMPTZ ?; confirmed_by_user_id UUID ? FK; status VARCHAR(16) NN; created_at, updated_at | API có OPEN/READY/COMPLETED; READY được suy ra khi totalTaskCount>0 và mọi task DONE. `doneTaskCount`/`totalTaskCount` là số tổng hợp. COMPLETED không tự quay lại. |
+| milestones | team_id UUID NN FK; name VARCHAR(160) NN; description TEXT ?; deadline_at TIMESTAMPTZ NN; confirmed_at TIMESTAMPTZ ?; confirmed_by_user_id UUID ? FK; status VARCHAR(16) NN; version INTEGER NN; created_at, updated_at | Lưu OPEN/COMPLETED; API có OPEN/READY/COMPLETED; READY được suy ra khi totalTaskCount>0 và mọi task DONE. `doneTaskCount`/`totalTaskCount` là số tổng hợp. COMPLETED không tự quay lại. |
 | tasks | team_id UUID NN FK; milestone_id UUID ? FK; accountable_user_id UUID NN FK; title VARCHAR(200) NN; description TEXT ?; status VARCHAR(20) NN; assignment_mode VARCHAR(16) NN; open_work_opened_at TIMESTAMPTZ ?; open_work_closed_at TIMESTAMPTZ ?; open_work_closed_reason VARCHAR(24) ?; priority VARCHAR(16) NN; deadline_at TIMESTAMPTZ NN; deadline_type VARCHAR(16) NN; effort_estimate_hours DECIMAL(8,2) ?; effort_actual_hours DECIMAL(8,2) ?; required_people INTEGER NN; progress SMALLINT NN; current_in_progress_since TIMESTAMPTZ ?; last_qualifying_activity_at TIMESTAMPTZ ?; last_qualifying_activity_type VARCHAR(32) ?; current_review_since TIMESTAMPTZ ?; started_at, completed_at TIMESTAMPTZ ?; version INTEGER NN; created_at, updated_at | Composite FK team/A; milestone cùng team. Progress 0..100; effort 0 hợp lệ, NULL là chưa khai; không suy actual từ estimate−remaining. `openWork.state`, counts và slots được suy ra; `open_work_closed_reason` là FILLED/MANAGER_CLOSED. |
 | task_role_requirements | task_id UUID NN FK; role_id UUID NN FK; created_at TIMESTAMPTZ NN | UQ task_id,role_id; chỉ hiển thị mức phù hợp, không gate Apply. |
 | task_skill_requirements | task_id UUID NN FK; skill_id UUID NN FK; created_at TIMESTAMPTZ NN | UQ task_id,skill_id; chỉ hiển thị mức phù hợp, không gate Apply. |
