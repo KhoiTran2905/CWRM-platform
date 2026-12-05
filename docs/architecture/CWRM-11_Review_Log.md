@@ -546,7 +546,7 @@ PM duyệt nội dung delta tại `2e72344` và phê duyệt C34-09.5a–09.5f. 
 
 ## Revision 0.3.6-draft — Milestone API cho WP-015B (05/12/2026)
 
-**Trạng thái:** Review Candidate cho CWRM-43 (WP-015B). PM duyệt M-01–M-08 và điều chỉnh M-05 ở CWRM-39 #10349 (05/12/2026); chưa cho phát hành contract hay merge PR Milestone. Nhánh `feature/CWRM-43-contract-0.3.6-draft` tách từ `main` `be40b92` (đang dùng `0.3.5-draft`). Build đối chiếu: nhánh `feature/CWRM-43-milestone-api`, xếp chồng lên nhánh này, merge sau. PR #16/#17 trước đây (nhánh CWRM-34) đã đóng, không merge.
+**Trạng thái:** Review Candidate cho CWRM-43 (WP-015B). PM duyệt M-01–M-08 và điều chỉnh M-05 ở CWRM-39 #10349 (05/12/2026). PM chấp nhận hướng triển khai và duyệt ánh xạ lỗi M-05 ở CWRM-43 #10355 (review PR #18 `7dc6f93`, PR #19 `9bbadd9`). Đang chuẩn bị phát hành: chỉ phát hành contract và merge PR Milestone sau khi PM xác minh delta cuối (mục "Hoàn thiện theo PM #10355"). Nhánh `feature/CWRM-43-contract-0.3.6-draft` tách từ `main` `be40b92` (đang dùng `0.3.5-draft`). Build đối chiếu: nhánh `feature/CWRM-43-milestone-api`, xếp chồng lên nhánh này, merge sau. PR #16/#17 trước đây (nhánh CWRM-34) đã đóng, không merge.
 
 **Phạm vi:** `listMilestones`, `createMilestone`, `updateMilestone`, `confirmMilestoneCompletion` và các schema `Milestone`, `MilestoneCreateRequest`, `MilestonePatchRequest`; thêm quy tắc M-05 vào mô tả `createTask`, `updateTask`. Không thêm path, mã lỗi hay `x-permission`. ERD thêm cột `milestones.version` mà schema `Milestone` của API đã có từ trước. Architecture không đổi.
 
@@ -572,8 +572,13 @@ Contract `0.3.5-draft` có schema Milestone với `version`, nhưng `MilestonePa
 - `redocly lint` 2.x (recommended): hợp lệ, 3 cảnh báo, giống baseline `0.3.5-draft`. Ba sơ đồ Mermaid của ERD render được bằng `mermaid-cli`.
 - Build ở nhánh `feature/CWRM-43-milestone-api`: lint, typecheck, build đạt; unit 79/79, e2e 4/4; `test:int` 68/68 (57 cũ + 11 ca Milestone, gồm C34-04.6, M-05 và ca xác nhận/gán task chạy đồng thời) với PostgreSQL 17; 4 migration trên DB trống; seed chạy 2 lần đạt.
 
-### Điểm cần PM quyết
+### Ghi chú
 
-- Ánh xạ lỗi M-05: đề xuất 422 `INVALID_STATE_TRANSITION` kèm `details.milestoneId` và `details.milestoneStatus = COMPLETED`, dùng mã có sẵn. Thứ tự kiểm ở `updateTask`: tham chiếu → `expectedVersion` → task DONE → milestone COMPLETED → reason → no-op.
 - Gỡ task khỏi milestone COMPLETED hiện chưa xảy ra qua API, vì mọi task của milestone COMPLETED đều DONE và task DONE không sửa được (C34-05.6). Quy tắc vẫn được cài sẵn cho lúc có API mở lại task.
 
+### Hoàn thiện theo PM #10355 (05/12/2026)
+
+- **Ánh xạ lỗi M-05 đã duyệt:** 422 `INVALID_STATE_TRANSITION`, `details.milestoneId`, `details.milestoneStatus = COMPLETED`. Thứ tự kiểm ở `updateTask`: tham chiếu → `expectedVersion` → task DONE → milestone COMPLETED → reason → no-op.
+- **Chuẩn hóa UUID:** backend chuyển `milestoneId` trong body `createTask`/`updateTask` về chữ thường trước khi tra milestone, so sánh liên kết cũ/mới và xét no-op. Trước khi sửa, UUID viết hoa của một milestone hợp lệ trả 400 sai, và gửi lại cùng milestone bằng chữ hoa bị coi là đổi liên kết. Đã có regression test.
+- **Làm rõ trong contract:** gửi lại cùng `milestoneId` không bị guard M-05 chặn, nhưng vẫn phải qua ACL, `expectedVersion` và quy tắc không sửa task DONE (C34-05.6).
+- `test:int` 69/69 (thêm ca UUID chữ hoa); `redocly lint` hợp lệ, 3 cảnh báo như baseline.
