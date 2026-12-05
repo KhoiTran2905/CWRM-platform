@@ -488,13 +488,17 @@ async function assertAccountableManager(
   }
 }
 
-/** Milestone không có hoặc thuộc workspace khác là tham chiếu sai (400); cùng workspace nhưng khác team là 422. */
+/**
+ * Milestone không có hoặc thuộc workspace khác là tham chiếu sai (400); cùng workspace nhưng khác team là 422.
+ * Khóa milestone FOR SHARE để không gán task vào lúc MilestoneService đang xác nhận hoàn thành.
+ */
 async function assertMilestone(
   tx: Db,
   workspaceId: string,
   teamId: string,
   milestoneId: string,
 ): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM milestones WHERE id = ${milestoneId}::uuid FOR SHARE`;
   const milestone = await tx.milestone.findUnique({
     where: { id: milestoneId },
     select: { teamId: true, team: { select: { workspaceId: true } } },

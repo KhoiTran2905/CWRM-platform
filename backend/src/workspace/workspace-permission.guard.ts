@@ -20,6 +20,7 @@ const SCOPE_PARAM: Record<WorkspaceScope, string> = {
   role: 'roleId',
   skill: 'skillId',
   task: 'taskId',
+  milestone: 'milestoneId',
 };
 
 const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
@@ -29,9 +30,10 @@ const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
   role: 'Không tìm thấy role được yêu cầu.',
   skill: 'Không tìm thấy skill được yêu cầu.',
   task: 'Không tìm thấy task được yêu cầu.',
+  milestone: 'Không tìm thấy milestone được yêu cầu.',
 };
 
-/** Workspace chứa tài nguyên, và team chứa tài nguyên nếu tài nguyên thuộc một team (team, task). */
+/** Workspace chứa tài nguyên, và team chứa tài nguyên nếu tài nguyên thuộc một team (team, task, milestone). */
 interface ResourceScope {
   workspaceId: string;
   teamId?: string;
@@ -149,6 +151,15 @@ export class WorkspacePermissionGuard implements CanActivate {
         });
         return task
           ? { workspaceId: task.team.workspaceId, teamId: task.teamId }
+          : undefined;
+      }
+      case 'milestone': {
+        const milestone = await this.prisma.milestone.findUnique({
+          where: { id },
+          select: { teamId: true, team: { select } },
+        });
+        return milestone
+          ? { workspaceId: milestone.team.workspaceId, teamId: milestone.teamId }
           : undefined;
       }
     }

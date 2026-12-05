@@ -127,7 +127,7 @@ backend/
 
 ## Phạm vi hiện tại
 
-Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. Chưa triển khai milestone, phân công, Open Work, dependency, blocker, risk hoặc AI.
+Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. WP-015B thêm Milestone API (4 endpoint) theo revision `0.3.6-draft`. Chưa triển khai phân công, Open Work, dependency, blocker, risk hoặc AI.
 
 Các endpoint đã có:
 
@@ -153,6 +153,10 @@ Thêm ở WP-014B (30 endpoint):
 Thêm ở WP-015A (5 endpoint):
 
 - `GET /tasks?workspaceId=…`, `POST /tasks`, `GET`/`PATCH /tasks/{taskId}`, `PATCH /tasks/{taskId}/required-people`
+
+Thêm ở WP-015B (4 endpoint):
+
+- `GET`/`POST /teams/{teamId}/milestones`, `PATCH /milestones/{milestoneId}`, `POST /milestones/{milestoneId}/confirm-completion`
 
 Tất cả nằm dưới tiền tố `/api/v1`.
 
@@ -192,6 +196,15 @@ Quyết định PM cho các điểm contract 0.3.4-draft chưa quy định (CWRM
 6. C34-06: giới hạn kỹ thuật của DB, không phải giới hạn nghiệp vụ: `effortEstimateHours` từ 0 đến 999999.99, tối đa 2 chữ số thập phân (DECIMAL(8,2)), null khác 0; `requiredPeople` nguyên từ 1 đến 2147483647. Vượt miền trả 400, không làm tròn. `deadlineAt` phải có giờ và múi giờ, lưu UTC. Không giảm `requiredPeople` dưới `occupiedSlots`: chưa có assignment nên kiểm ở WP-024A/B.
 7. C34-07: Member chỉ thấy task của team mình là thành viên ACTIVE. Lọc theo `teamId` ngoài phạm vi hoặc không tồn tại trả 200 với trang rỗng, không lộ tên team hay số task. Caller không có membership ACTIVE trong workspace nhận 404. Bộ lọc chưa hỗ trợ vẫn trả 422 `FILTER_NOT_AVAILABLE`, không dùng 200 rỗng để che.
 8. C34-08 (CWRM-34 #10268, 01/12/2026): `description` tối đa 10000 ký tự ở cả tạo và sửa (không trim; `null` khi sửa là xóa mô tả). `reason` dài 1–2000 ký tự tính sau khi bỏ khoảng trắng đầu và cuối. Độ dài đếm theo ký tự (code point), giống `maxLength` của OpenAPI. Vượt giới hạn trả 400 `VALIDATION_ERROR` theo đúng trường, không cắt chuỗi, không đổi dữ liệu và không ghi audit. Đây là giới hạn kích thước đầu vào; cột DB vẫn là `TEXT`.
+
+Milestone (WP-015B) theo đề xuất M-01–M-08 ở revision `0.3.6-draft` (CWRM-39 #10337, chờ PM duyệt):
+
+- Quyền: list theo `TEAM_ACCESS` (Manager của workspace hoặc thành viên ACTIVE của team; ngoài phạm vi 404). Tạo, sửa, xác nhận cần Manager; Member trong team nhận 403, ngoài team 404.
+- Chỉ lưu `OPEN`/`COMPLETED`; `READY`, `doneTaskCount`, `totalTaskCount` tính khi đọc. READY khi có ít nhất một task và mọi task DONE. COMPLETED giữ nguyên kể cả khi sau đó có task mới được gán vào.
+- `name` 1–160 ký tự sau trim, `description` tối đa 10000 (chuỗi rỗng lưu null; PATCH thiếu `description` thì giữ nguyên), `deadlineAt` phải có múi giờ. PATCH bắt buộc `expectedVersion` (M-01).
+- Sửa milestone COMPLETED, hoặc xác nhận khi chưa READY hay đã COMPLETED, trả 422 `INVALID_STATE_TRANSITION`. Thứ tự kiểm: quyền, `expectedVersion` (409), trạng thái. PATCH no-op không tăng version, không ghi audit.
+- Xác nhận khóa milestone `FOR UPDATE` và các task thuộc milestone `FOR SHARE`; tạo/sửa task có `milestoneId` khóa milestone `FOR SHARE`, nên không gán task vào được giữa lúc đếm và lúc ghi COMPLETED.
+- Audit `MILESTONE_CREATED`, `MILESTONE_UPDATED`, `MILESTONE_COMPLETED`. Migration `20261205000000_wp015b_milestone` thêm `status`, `confirmed_at`, `confirmed_by_user_id`, `version` và CHECK: COMPLETED đi cùng đủ hai mốc xác nhận.
 
 Mọi mốc thời gian nghiệp vụ (`respondedAt`, `declaredAt`, `approvedAt`, `audit_logs.created_at`...) lấy từ đồng hồ của ứng dụng (`src/common/clock.ts`), không lấy từ `now()` của PostgreSQL. `audit_logs` có trigger chặn UPDATE/DELETE; mọi thay đổi ở trên đều ghi audit trong cùng transaction.
 
