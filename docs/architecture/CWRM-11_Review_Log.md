@@ -546,9 +546,9 @@ PM duyệt nội dung delta tại `2e72344` và phê duyệt C34-09.5a–09.5f. 
 
 ## Revision 0.3.6-draft — Milestone API cho WP-015B (05/12/2026)
 
-**Trạng thái:** Review Candidate, chờ PM duyệt M-01–M-08 (đề xuất ở CWRM-39 #10337) và Hiệp/Ban review. Nhánh `feature/CWRM-34-contract-0.3.6-draft` tách từ `main` `be40b92` (đang dùng `0.3.5-draft`). Build đối chiếu: nhánh `feature/CWRM-34-milestone-api`, xếp chồng lên nhánh này, merge sau.
+**Trạng thái:** Review Candidate cho CWRM-43 (WP-015B). PM duyệt M-01–M-08 và điều chỉnh M-05 ở CWRM-39 #10349 (05/12/2026); chưa cho phát hành contract hay merge PR Milestone. Nhánh `feature/CWRM-43-contract-0.3.6-draft` tách từ `main` `be40b92` (đang dùng `0.3.5-draft`). Build đối chiếu: nhánh `feature/CWRM-43-milestone-api`, xếp chồng lên nhánh này, merge sau. PR #16/#17 trước đây (nhánh CWRM-34) đã đóng, không merge.
 
-**Phạm vi:** `listMilestones`, `createMilestone`, `updateMilestone`, `confirmMilestoneCompletion` và các schema `Milestone`, `MilestoneCreateRequest`, `MilestonePatchRequest`. Không thêm path, mã lỗi hay `x-permission`. ERD thêm cột `milestones.version` mà schema `Milestone` của API đã có từ trước. Architecture không đổi.
+**Phạm vi:** `listMilestones`, `createMilestone`, `updateMilestone`, `confirmMilestoneCompletion` và các schema `Milestone`, `MilestoneCreateRequest`, `MilestonePatchRequest`; thêm quy tắc M-05 vào mô tả `createTask`, `updateTask`. Không thêm path, mã lỗi hay `x-permission`. ERD thêm cột `milestones.version` mà schema `Milestone` của API đã có từ trước. Architecture không đổi.
 
 ### Vì sao cần revision
 
@@ -562,7 +562,7 @@ Contract `0.3.5-draft` có schema Milestone với `version`, nhưng `MilestonePa
 | M-02 `name` 1–160 sau trim, `description` ≤ 10000, chuỗi rỗng là xóa, PATCH thiếu `description` thì giữ nguyên | Mô tả các trường của hai schema request | `CharacterLength`, đếm theo code point như C34-08 |
 | M-03 sửa COMPLETED trả 422 `INVALID_STATE_TRANSITION` | Mô tả `updateMilestone` | `MilestoneService.update` |
 | M-04 xác nhận khi chưa READY hoặc đã COMPLETED trả 422; quyền → version → trạng thái | Mô tả `confirmMilestoneCompletion` | `MilestoneService.confirm`, khóa milestone và task |
-| M-05 COMPLETED không tự quay lại; Task API không đổi | `Milestone.status`; mô tả `confirmMilestoneCompletion` | Chỉ lưu OPEN/COMPLETED, READY suy ra khi đọc |
+| M-05 (PM điều chỉnh #10349) COMPLETED không quay lại; không gán thêm, gỡ hay chuyển task vào/ra milestone COMPLETED; gửi lại đúng milestone đang có là no-op; từ chối nguyên tử, không audit | `Milestone.status`; mô tả `confirmMilestoneCompletion`, `createTask`, `updateTask`. Đề xuất ánh xạ lỗi: 422 `INVALID_STATE_TRANSITION`, `details.milestoneId`, `details.milestoneStatus` (mã có sẵn, không thêm mã mới) | `TaskService`: khóa milestone `FOR SHARE` theo thứ tự id khi đổi milestone; confirm khóa milestone `FOR UPDATE`, không khóa task (tránh deadlock). `test:int` có ca chạy đồng thời |
 | M-06 list theo `deadlineAt` tăng dần rồi `id` | Mô tả `listMilestones` | `orderBy` |
 | M-07 TEAM_ACCESS cho list; Member 403, ngoài phạm vi 404 cho ghi | Mô tả ba operation | Guard scope `team`/`milestone` |
 | M-08 audit trong cùng transaction; no-op không tăng version, không audit | Mô tả ba operation ghi | `AuditService.append` trong transaction |
@@ -570,5 +570,10 @@ Contract `0.3.5-draft` có schema Milestone với `version`, nhưng `MilestonePa
 ### Minh chứng
 
 - `redocly lint` 2.x (recommended): hợp lệ, 3 cảnh báo, giống baseline `0.3.5-draft`. Ba sơ đồ Mermaid của ERD render được bằng `mermaid-cli`.
-- Build ở PR backend (nhánh `feature/CWRM-34-milestone-api`): lint, typecheck, build đạt; unit 79/79, e2e 4/4; `test:int` 65/65 (57 cũ + 8 ca Milestone, gồm C34-04.6) với PostgreSQL 17; 4 migration trên DB trống; seed chạy 2 lần đạt.
+- Build ở nhánh `feature/CWRM-43-milestone-api`: lint, typecheck, build đạt; unit 79/79, e2e 4/4; `test:int` 68/68 (57 cũ + 11 ca Milestone, gồm C34-04.6, M-05 và ca xác nhận/gán task chạy đồng thời) với PostgreSQL 17; 4 migration trên DB trống; seed chạy 2 lần đạt.
+
+### Điểm cần PM quyết
+
+- Ánh xạ lỗi M-05: đề xuất 422 `INVALID_STATE_TRANSITION` kèm `details.milestoneId` và `details.milestoneStatus = COMPLETED`, dùng mã có sẵn. Thứ tự kiểm ở `updateTask`: tham chiếu → `expectedVersion` → task DONE → milestone COMPLETED → reason → no-op.
+- Gỡ task khỏi milestone COMPLETED hiện chưa xảy ra qua API, vì mọi task của milestone COMPLETED đều DONE và task DONE không sửa được (C34-05.6). Quy tắc vẫn được cài sẵn cho lúc có API mở lại task.
 
