@@ -9,7 +9,8 @@ export type AuditObjectType =
   | 'ROLE'
   | 'SKILL'
   | 'MEMBER_CAPACITY'
-  | 'TASK';
+  | 'TASK'
+  | 'MILESTONE';
 
 export interface AuditEntry {
   /** null nghĩa là SYSTEM. */
