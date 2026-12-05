@@ -446,6 +446,46 @@ describe('WP-015B · Milestone API với PostgreSQL', () => {
       expect(same.body).toMatchObject({ milestoneId, version: 1 });
     });
 
+    it('milestoneId viết hoa được coi là cùng id: tạo được, gửi lại là no-op, guard COMPLETED vẫn chặn', async () => {
+      const { manager, contentTeam } = await setup();
+      const open = await createMilestone(manager, contentTeam, { name: 'Mở' });
+      const upper = open.id.toUpperCase();
+      const created = await api(app, manager)
+        .post('/tasks')
+        .send({
+          teamId: contentTeam,
+          title: 'Chữ hoa',
+          accountableUserId: manager.id,
+          priority: 'MEDIUM',
+          deadlineAt: '2026-12-15T10:00:00Z',
+          deadlineType: 'FLEXIBLE',
+          requiredPeople: 1,
+          assignmentMode: 'DIRECT',
+          milestoneId: upper,
+        })
+        .expect(201);
+      expect(created.body.milestoneId).toBe(open.id);
+
+      const same = await api(app, manager)
+        .patch(`/tasks/${created.body.id}`)
+        .send({ expectedVersion: 1, milestoneId: upper })
+        .expect(200);
+      expect(same.body).toMatchObject({ milestoneId: open.id, version: 1 });
+      expect(await auditActions(prisma, created.body.id)).toEqual([
+        'TASK_CREATED',
+      ]);
+
+      const { milestoneId } = await completedMilestone(manager, contentTeam);
+      const blocked = await api(app, manager)
+        .patch(`/tasks/${created.body.id}`)
+        .send({ expectedVersion: 1, milestoneId: milestoneId.toUpperCase() })
+        .expect(422);
+      expect(blocked.body.error.details).toEqual({
+        milestoneId,
+        milestoneStatus: 'COMPLETED',
+      });
+    });
+
     it('xác nhận và gán task chạy đồng thời: không bao giờ cả hai cùng thành công', async () => {
       const { manager, contentTeam } = await setup();
       for (let round = 0; round < 5; round += 1) {

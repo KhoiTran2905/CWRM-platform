@@ -49,6 +49,10 @@ export const MAX_REQUIRED_PEOPLE = 2147483647;
 export const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
+/** UUID viết hoa hay thường là cùng một id; PostgreSQL trả chữ thường nên chuẩn hóa để so sánh liên kết và no-op đúng. */
+const lowerCase = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.toLowerCase() : value;
+
 /** RFC 3339 date-time của contract: phải có giờ và múi giờ (Z hoặc ±hh:mm). */
 const DATE_TIME =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -176,6 +180,7 @@ export class TaskCreateRequest {
 
   @ApiPropertyOptional({ format: 'uuid' })
   @Optional()
+  @Transform(lowerCase)
   @IsUUID('all', { message: 'milestoneId phải có định dạng UUID hợp lệ.' })
   milestoneId?: string;
 
@@ -263,6 +268,7 @@ export class TaskPatchRequest {
 
   @ApiPropertyOptional({ format: 'uuid', nullable: true })
   @NullableOptional()
+  @Transform(lowerCase)
   @IsUUID('all', { message: 'milestoneId phải là UUID hợp lệ hoặc null.' })
   milestoneId?: string | null;
 
