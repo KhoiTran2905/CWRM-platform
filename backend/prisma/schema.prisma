@@ -100,6 +100,20 @@ enum DeadlineType {
   @@map("deadline_type")
 }
 
+enum AiMessageRole {
+  USER
+  ASSISTANT
+
+  @@map("ai_message_role")
+}
+
+enum AiMessageStatus {
+  SUCCESS
+  FAILED
+
+  @@map("ai_message_status")
+}
+
 model Account {
   id                   String                @id @default(uuid()) @db.Uuid
   email                String                @unique @db.VarChar(320)
@@ -118,6 +132,7 @@ model Account {
   approvedCapacities   MemberCapacity[]      @relation("CapacityApprover")
   auditLogs            AuditLog[]
   confirmedMilestones  Milestone[]           @relation("MilestoneConfirmer")
+  aiThreads            AiThread[]
 
   @@map("accounts")
 }
@@ -136,6 +151,7 @@ model Workspace {
   skills          Skill[]
   memberSkills    MemberSkill[]
   capacities      MemberCapacity[]
+  aiThreads       AiThread[]
 
   @@map("workspaces")
 }
@@ -309,12 +325,62 @@ model Task {
   accountableMembership      TeamMembership          @relation(fields: [teamId, accountableUserId], references: [teamId, userId], onDelete: Restrict)
   roleRequirements           TaskRoleRequirement[]
   skillRequirements          TaskSkillRequirement[]
+  aiThreads                  AiThread[]
 
   @@unique([teamId, id])
   @@index([teamId, status, deadlineAt])
   @@index([accountableUserId, status])
   @@index([milestoneId])
   @@map("tasks")
+}
+
+model AiThread {
+  id                  String      @id @default(uuid()) @db.Uuid
+  workspaceId         String      @map("workspace_id") @db.Uuid
+  taskId              String      @map("task_id") @db.Uuid
+  userId              String      @map("user_id") @db.Uuid
+  lastMessageAt       DateTime?   @map("last_message_at") @db.Timestamptz(3)
+  expiresAt           DateTime?   @map("expires_at") @db.Timestamptz(3)
+  processingStartedAt DateTime?   @map("processing_started_at") @db.Timestamptz(3)
+  version             Int         @default(1)
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workspace           Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  task                Task        @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  user                Account     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  messages            AiMessage[]
+
+  @@unique([workspaceId, taskId, userId])
+  @@index([expiresAt])
+  @@map("ai_threads")
+}
+
+model AiMessage {
+  id                 String           @id @default(uuid()) @db.Uuid
+  threadId           String           @map("thread_id") @db.Uuid
+  clientMessageId    String           @map("client_message_id") @db.Uuid
+  turnVersion        Int              @map("turn_version")
+  role               AiMessageRole
+  content            String           @db.Text
+  status             AiMessageStatus?
+  errorCode          String?          @map("error_code") @db.VarChar(80)
+  retryable          Boolean?
+  resultMessageCount Int?             @map("result_message_count")
+  contextFingerprint String?          @map("context_fingerprint") @db.Char(64)
+  visibilityKeys     Json?            @map("visibility_keys")
+  evidenceRefs       Json             @default("[]") @map("evidence_refs")
+  suggestions        Json             @default("[]")
+  context            Json?
+  provider           String?          @db.VarChar(120)
+  model              String?          @db.VarChar(160)
+  latencyMs          Int?             @map("latency_ms")
+  usage              Json?
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  thread             AiThread         @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, clientMessageId, role])
+  @@index([threadId, createdAt])
+  @@map("ai_messages")
 }
 
 model TaskRoleRequirement {

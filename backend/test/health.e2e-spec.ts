@@ -9,7 +9,10 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 
 describe('Health API (e2e)', () => {
   let app: INestApplication<App>;
-  const prismaStub = { $queryRaw: vi.fn() };
+  const prismaStub = {
+    $queryRaw: vi.fn(),
+    aiThread: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+  };
 
   beforeEach(async () => {
     process.env.DATABASE_URL = 'postgresql://localhost/cwrm_test';
