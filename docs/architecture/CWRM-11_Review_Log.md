@@ -546,7 +546,7 @@ PM duyệt nội dung delta tại `2e72344` và phê duyệt C34-09.5a–09.5f. 
 
 ## Revision 0.3.6-draft — Milestone API cho WP-015B (05/12/2026)
 
-**Trạng thái:** Review Candidate cho CWRM-43 (WP-015B). PM duyệt M-01–M-08 và điều chỉnh M-05 ở CWRM-39 #10349 (05/12/2026). PM chấp nhận hướng triển khai và duyệt ánh xạ lỗi M-05 ở CWRM-43 #10355 (review PR #18 `7dc6f93`, PR #19 `9bbadd9`). Đang chuẩn bị phát hành: chỉ phát hành contract và merge PR Milestone sau khi PM xác minh delta cuối (mục "Hoàn thiện theo PM #10355"). Nhánh `feature/CWRM-43-contract-0.3.6-draft` tách từ `main` `be40b92` (đang dùng `0.3.5-draft`). Build đối chiếu: nhánh `feature/CWRM-43-milestone-api`, xếp chồng lên nhánh này, merge sau. PR #16/#17 trước đây (nhánh CWRM-34) đã đóng, không merge.
+**Trạng thái:** PM phê duyệt phát hành ở CWRM-43 #10361 (05/12/2026); thành baseline khi PR #18 vào main ngày 06/12/2026 (xem mục "Phát hành theo PM #10361" cuối phần này). Trước đó là Review Candidate cho CWRM-43 (WP-015B). PM duyệt M-01–M-08 và điều chỉnh M-05 ở CWRM-39 #10349 (05/12/2026). PM chấp nhận hướng triển khai và duyệt ánh xạ lỗi M-05 ở CWRM-43 #10355 (review PR #18 `7dc6f93`, PR #19 `9bbadd9`). Đang chuẩn bị phát hành: chỉ phát hành contract và merge PR Milestone sau khi PM xác minh delta cuối (mục "Hoàn thiện theo PM #10355"). Nhánh `feature/CWRM-43-contract-0.3.6-draft` tách từ `main` `be40b92` (đang dùng `0.3.5-draft`). Build đối chiếu: nhánh `feature/CWRM-43-milestone-api`, xếp chồng lên nhánh này, merge sau. PR #16/#17 trước đây (nhánh CWRM-34) đã đóng, không merge.
 
 **Phạm vi:** `listMilestones`, `createMilestone`, `updateMilestone`, `confirmMilestoneCompletion` và các schema `Milestone`, `MilestoneCreateRequest`, `MilestonePatchRequest`; thêm quy tắc M-05 vào mô tả `createTask`, `updateTask`. Không thêm path, mã lỗi hay `x-permission`. ERD thêm cột `milestones.version` mà schema `Milestone` của API đã có từ trước. Architecture không đổi.
 
@@ -582,3 +582,12 @@ Contract `0.3.5-draft` có schema Milestone với `version`, nhưng `MilestonePa
 - **Chuẩn hóa UUID:** backend chuyển `milestoneId` trong body `createTask`/`updateTask` về chữ thường trước khi tra milestone, so sánh liên kết cũ/mới và xét no-op. Trước khi sửa, UUID viết hoa của một milestone hợp lệ trả 400 sai, và gửi lại cùng milestone bằng chữ hoa bị coi là đổi liên kết. Đã có regression test.
 - **Làm rõ trong contract:** gửi lại cùng `milestoneId` không bị guard M-05 chặn, nhưng vẫn phải qua ACL, `expectedVersion` và quy tắc không sửa task DONE (C34-05.6).
 - `test:int` 69/69 (thêm ca UUID chữ hoa); `redocly lint` hợp lệ, 3 cảnh báo như baseline.
+
+### Phát hành theo PM #10361 (06/12/2026)
+
+PM xác minh delta cuối (#10356), ghi nhận Approve của Ban (#10360) và phê duyệt phát hành ở CWRM-43 #10361. Commit này chỉ cập nhật metadata phát hành. Không đổi schema, path, response, mã lỗi hay runtime.
+
+- **Merge:** PR #18 (head `1eb5671`) vào main tại `9307eba`, rồi PR #19 (head `02cf984`) tại `f0de239`, đúng thứ tự và SHA đã duyệt. Từ đây `main` dùng `0.3.6-draft`.
+- **Smoke trên main `f0de239`:** lint, typecheck, build đạt; unit 79/79, e2e 4/4, `test:int` 69/69; 4 migration, seed đạt; gọi API thật các ca ACL, confirm OPEN/READY, M-03, M-01 và M-05 đều đúng contract (CWRM-43 #10398).
+- **Trạng thái phiên bản** trong `info.description`: 0.3.6-draft ghi quyết định #10361 và merge commit. 0.3.5-draft ghi đã thành baseline trên main tại `544a5da`.
+- **Còn mở:** QA ML-01/02 của Ban (CWRM-39) và PM nghiệm thu WP-015B. Phát hành contract không phải nghiệm thu implementation.
