@@ -164,7 +164,7 @@ Thiết kế gốc nằm trong tài liệu CWRM-11: ERD ở `docs/architecture/C
 
 Khác với hợp đồng hiện tại ở một điểm: khi mất kết nối database, `GET /health` trả 503 với mã lỗi `SERVICE_UNAVAILABLE`; mã này sẽ được bổ sung vào `openapi.yaml` ở lần cập nhật tới.
 
-Hành vi dưới đây theo quyết định của PM ở CWRM-33 #10219 (C33-01.1–C33-03.3, 27/11/2026) và được ghi vào contract `0.3.4-draft` ở PR #10 (mục "Hoàn thiện theo PM #10219" trong `CWRM-11_Review_Log.md`). Contract này chưa phát hành:
+Hành vi dưới đây theo quyết định của PM ở CWRM-33 #10219 (C33-01.1–C33-03.3, 27/11/2026) và được ghi vào contract `0.3.4-draft` ở PR #10 (mục "Hoàn thiện theo PM #10219" trong `CWRM-11_Review_Log.md`). Contract này thành baseline trên main khi PR #10 được merge ngày 03/12/2026 (`615d63f`):
 
 1. C33-01.1: tên team/role/skill trùng trong cùng workspace (không phân biệt hoa thường), khi tạo hoặc đổi tên, trả 409 `UNIQUE_CONFLICT` và giữ nguyên dữ liệu.
 2. C33-01.2: Accept/Decline lời mời không còn PENDING, duyệt capacity chưa khai hoặc không ở PENDING_APPROVAL trả 422 `INVALID_STATE_TRANSITION`.
@@ -177,7 +177,7 @@ Hành vi dưới đây theo quyết định của PM ở CWRM-33 #10219 (C33-01.
 9. C33-03.2: đặt Main Role kiểm `mainRoleId`, rồi `expectedVersion`, rồi mới xét no-op. Đặt lại đúng Main Role đang có là no-op, không tăng version, không ghi audit.
 10. C33-03.3: `GET /workspace-invitations` trả mọi trạng thái, mới nhất trước, cùng thời điểm thì theo `id`.
 
-Task (WP-015A) theo contract `0.3.4-draft`, revision `0.3.5-draft` (37 quy tắc C34-01–C34-07, PM duyệt hướng hoàn thiện ở CWRM-34 #10233; contract chưa phát hành) và Scope v0.2 Final:
+Task (WP-015A) theo contract `0.3.4-draft`, revision `0.3.5-draft` (37 quy tắc C34-01–C34-07, PM duyệt hướng hoàn thiện ở CWRM-34 #10233; thành baseline trên main khi PR #15 được merge ngày 04/12/2026, `544a5da`) và Scope v0.2 Final:
 
 - Quyền: `GET /tasks` cần membership ACTIVE (`workspaceId` trên query); Manager thấy task mọi team, Member chỉ task của team mình đang là thành viên ACTIVE. `GET /tasks/{taskId}` theo `TASK_ACCESS`; Member ngoài team nhận 404 như task không tồn tại. Sửa task cần Manager; Member trong team nhận 403, ngoài team nhận 404.
 - `POST /tasks` không có `workspaceId` trên URL; workspace lấy từ `teamId` trong body. A phải là Manager ACTIVE của workspace và thành viên ACTIVE của team (422 `ACCOUNTABLE_NOT_MANAGER`); milestone khác team trả 422 `MILESTONE_TEAM_MISMATCH`.
@@ -197,7 +197,7 @@ Quyết định PM cho các điểm contract 0.3.4-draft chưa quy định (CWRM
 7. C34-07: Member chỉ thấy task của team mình là thành viên ACTIVE. Lọc theo `teamId` ngoài phạm vi hoặc không tồn tại trả 200 với trang rỗng, không lộ tên team hay số task. Caller không có membership ACTIVE trong workspace nhận 404. Bộ lọc chưa hỗ trợ vẫn trả 422 `FILTER_NOT_AVAILABLE`, không dùng 200 rỗng để che.
 8. C34-08 (CWRM-34 #10268, 01/12/2026): `description` tối đa 10000 ký tự ở cả tạo và sửa (không trim; `null` khi sửa là xóa mô tả). `reason` dài 1–2000 ký tự tính sau khi bỏ khoảng trắng đầu và cuối. Độ dài đếm theo ký tự (code point), giống `maxLength` của OpenAPI. Vượt giới hạn trả 400 `VALIDATION_ERROR` theo đúng trường, không cắt chuỗi, không đổi dữ liệu và không ghi audit. Đây là giới hạn kích thước đầu vào; cột DB vẫn là `TEXT`.
 
-Milestone (WP-015B, CWRM-43) theo M-01–M-08 PM duyệt ở CWRM-39 #10349 (M-05 đã điều chỉnh), revision `0.3.6-draft` chưa phát hành:
+Milestone (WP-015B, CWRM-43) theo M-01–M-08 PM duyệt ở CWRM-39 #10349 (M-05 đã điều chỉnh), revision `0.3.6-draft` (thành baseline trên main khi PR #18 được merge ngày 06/12/2026, `9307eba`):
 
 - Quyền: list theo `TEAM_ACCESS` (Manager của workspace hoặc thành viên ACTIVE của team; ngoài phạm vi 404). Tạo, sửa, xác nhận cần Manager; Member trong team nhận 403, ngoài team 404.
 - Chỉ lưu `OPEN`/`COMPLETED`; `READY`, `doneTaskCount`, `totalTaskCount` tính khi đọc. READY khi có ít nhất một task và mọi task DONE. COMPLETED không quay lại trạng thái khác.

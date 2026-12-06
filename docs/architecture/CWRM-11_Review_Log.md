@@ -585,7 +585,7 @@ Contract `0.3.5-draft` có schema Milestone với `version`, nhưng `MilestonePa
 
 ### Phát hành theo PM #10361 (06/12/2026)
 
-PM xác minh delta cuối (#10356), ghi nhận Approve của Ban (#10360) và phê duyệt phát hành ở CWRM-43 #10361. Commit này chỉ cập nhật metadata phát hành. Không đổi schema, path, response, mã lỗi hay runtime.
+PM xác minh delta cuối (#10356), ghi nhận Approve của Ban (#10360) và phê duyệt phát hành ở CWRM-43 #10361. PR #20 chỉ cập nhật metadata phát hành: trạng thái phiên bản trong `openapi.yaml`, Review Log, `backend/README.md` (bỏ ghi chú "chưa phát hành" của 0.3.4/0.3.5/0.3.6-draft), dòng trạng thái ERD (ghi cột `milestones.version` của 0.3.6-draft) và phiên bản Swagger trong `backend/src/main.ts` (từ `0.3.3-draft` thành `0.3.6-draft`). Không đổi schema, path, response, mã lỗi hay hành vi API.
 
 - **Merge:** PR #18 (head `1eb5671`) vào main tại `9307eba`, rồi PR #19 (head `02cf984`) tại `f0de239`, đúng thứ tự và SHA đã duyệt. Từ đây `main` dùng `0.3.6-draft`.
 - **Smoke trên main `f0de239`:** lint, typecheck, build đạt; unit 79/79, e2e 4/4, `test:int` 69/69; 4 migration, seed đạt; gọi API thật các ca ACL, confirm OPEN/READY, M-03, M-01 và M-05 đều đúng contract (CWRM-43 #10398).
