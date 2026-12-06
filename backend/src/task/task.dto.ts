@@ -46,14 +46,18 @@ export const MAX_EFFORT_HOURS = 999999.99;
 /** Giới hạn của cột INTEGER; contract chỉ ghi minimum 1. */
 export const MAX_REQUIRED_PEOPLE = 2147483647;
 
-const trim = ({ value }: { value: unknown }) =>
+export const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
+
+/** UUID viết hoa hay thường là cùng một id; PostgreSQL trả chữ thường nên chuẩn hóa để so sánh liên kết và no-op đúng. */
+const lowerCase = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.toLowerCase() : value;
 
 /** RFC 3339 date-time của contract: phải có giờ và múi giờ (Z hoặc ±hh:mm). */
 const DATE_TIME =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 
-function DateTimeField(field: string): PropertyDecorator {
+export function DateTimeField(field: string): PropertyDecorator {
   return (target, key) => {
     IsISO8601(
       { strict: true },
@@ -66,7 +70,7 @@ function DateTimeField(field: string): PropertyDecorator {
 }
 
 /** Trường không bắt buộc nhưng không nhận null (IsOptional của class-validator bỏ qua cả null). */
-const Optional = () => ValidateIf((_object, value) => value !== undefined);
+export const Optional = () => ValidateIf((_object, value) => value !== undefined);
 /** Trường không bắt buộc và nhận null. */
 const NullableOptional = () =>
   ValidateIf((_object, value) => value !== undefined && value !== null);
@@ -176,6 +180,7 @@ export class TaskCreateRequest {
 
   @ApiPropertyOptional({ format: 'uuid' })
   @Optional()
+  @Transform(lowerCase)
   @IsUUID('all', { message: 'milestoneId phải có định dạng UUID hợp lệ.' })
   milestoneId?: string;
 
@@ -263,6 +268,7 @@ export class TaskPatchRequest {
 
   @ApiPropertyOptional({ format: 'uuid', nullable: true })
   @NullableOptional()
+  @Transform(lowerCase)
   @IsUUID('all', { message: 'milestoneId phải là UUID hợp lệ hoặc null.' })
   milestoneId?: string | null;
 
