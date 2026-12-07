@@ -32,7 +32,8 @@ export type WorkspaceScope =
   | 'skill'
   | 'task'
   | 'milestone'
-  | 'assignment';
+  | 'assignment'
+  | 'openWorkRequest';
 
 export interface PermissionRequirement {
   permission: WorkspacePermission;

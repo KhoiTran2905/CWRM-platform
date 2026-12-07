@@ -17,7 +17,7 @@ import type {
 
 type Db = Prisma.TransactionClient;
 
-const TASK_SELECT = {
+export const TASK_SELECT = {
   id: true,
   teamId: true,
   milestoneId: true,
@@ -69,6 +69,11 @@ const TASK_SELECT = {
       taskRole: { select: { name: true } },
     },
     orderBy: { createdAt: 'asc' },
+  },
+  /** Request Open Work: đếm Pending cho Manager và lấy request mới nhất của người xem. */
+  openWorkRequests: {
+    select: { requesterUserId: true, status: true },
+    orderBy: { createdAt: 'desc' },
   },
 } as const;
 
@@ -703,7 +708,7 @@ function auditSnapshot(row: TaskRow): Record<string, unknown> {
 
 /**
  * Task theo schema Task của contract. Phần thuộc module chưa triển khai trả đúng hiện trạng, không bịa:
- * chưa có request Open Work, dependency, blocker, RACI contact hay risk snapshot.
+ * chưa có dependency, blocker, RACI contact hay risk snapshot.
  * availableActions chỉ gồm action đã có endpoint.
  */
 export function formatTask(
@@ -720,6 +725,24 @@ export function formatTask(
     0,
   );
   const assignable = ['TO_DO', 'IN_PROGRESS', 'BLOCKED'].includes(row.status);
+  const pendingRequests = row.openWorkRequests.filter(
+    (r) => r.status === 'PENDING',
+  );
+  const myRequestStatus =
+    row.openWorkRequests.find((r) => r.requesterUserId === viewerUserId)
+      ?.status ?? null;
+  // TEMPORARILY_FULL: đăng ký vẫn mở nhưng Direct Pending đang giữ hết chỗ còn thiếu.
+  const openWorkState = row.openWorkClosedAt
+    ? 'CLOSED'
+    : !row.openWorkOpenedAt
+      ? 'NOT_OPENED'
+      : occupiedSlots >= row.requiredPeople &&
+          responsible.length < row.requiredPeople
+        ? 'TEMPORARILY_FULL'
+        : 'OPEN';
+  const openWorkActive =
+    openWorkState === 'OPEN' || openWorkState === 'TEMPORARILY_FULL';
+  const applyStatus = row.status === 'TO_DO' || row.status === 'IN_PROGRESS';
   const availableActions: string[] = [];
   if (isManager && row.status !== 'DONE') {
     availableActions.push('EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE');
@@ -738,11 +761,34 @@ export function formatTask(
   ) {
     availableActions.push('RESPOND_TO_ASSIGNMENT');
   }
-  const openWorkState = row.openWorkClosedAt
-    ? 'CLOSED'
-    : row.openWorkOpenedAt
-      ? 'OPEN'
-      : 'NOT_OPENED';
+  if (
+    isManager &&
+    row.assignmentMode === 'OPEN_WORK' &&
+    applyStatus &&
+    !openWorkActive &&
+    responsible.length < row.requiredPeople
+  ) {
+    availableActions.push('OPEN_OPEN_WORK');
+  }
+  if (isManager && openWorkActive) availableActions.push('CLOSE_OPEN_WORK');
+  if (isManager && pendingRequests.length > 0) {
+    availableActions.push(
+      'APPROVE_OPEN_WORK_REQUEST',
+      'REJECT_OPEN_WORK_REQUEST',
+    );
+  }
+  if (
+    !isManager &&
+    openWorkState === 'OPEN' &&
+    applyStatus &&
+    myRequestStatus !== 'PENDING' &&
+    !responsible.some((a) => a.userId === viewerUserId)
+  ) {
+    availableActions.push('REQUEST_OPEN_WORK');
+  }
+  if (myRequestStatus === 'PENDING') {
+    availableActions.push('WITHDRAW_OPEN_WORK_REQUEST');
+  }
   return {
     id: row.id,
     teamId: row.teamId,
@@ -780,7 +826,7 @@ export function formatTask(
       acceptedCount: responsible.length,
       occupiedSlots,
       requiredPeople: row.requiredPeople,
-      pendingRequestCount: isManager ? 0 : null,
+      pendingRequestCount: isManager ? pendingRequests.length : null,
     },
     priority: row.priority,
     deadlineAt: row.deadlineAt.toISOString(),
@@ -799,7 +845,7 @@ export function formatTask(
     affectedTaskCount: 0,
     risk: null,
     availableActions,
-    myRequestStatus: null,
+    myRequestStatus,
     version: row.version,
     startedAt: row.startedAt?.toISOString() ?? null,
     currentInProgressSince: row.currentInProgressSince?.toISOString() ?? null,
