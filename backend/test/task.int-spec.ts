@@ -368,7 +368,6 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
         .expect(422);
       expect(all.body.error.details.unsupportedFilters).toEqual([
         'openWorkState',
-        'responsibleUserId',
         'riskLevel',
       ]);
     });

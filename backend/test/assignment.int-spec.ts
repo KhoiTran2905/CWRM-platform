@@ -430,4 +430,51 @@ describe('WP-024A · Direct Assignment với PostgreSQL', () => {
       false,
     );
   });
+
+  it('GET /tasks lọc responsibleUserId theo R Accepted chưa kết thúc, đúng ACL và phân trang (C44-RV01)', async () => {
+    const { manager, alice, bob, carol, workspaceId, teamId, taskId } =
+      await setup(2);
+    await api(app, manager)
+      .post('/tasks')
+      .send({
+        teamId,
+        title: 'Task không có R',
+        accountableUserId: manager.id,
+        priority: 'LOW',
+        deadlineAt: '2026-12-10T10:00:00Z',
+        deadlineType: 'FLEXIBLE',
+        requiredPeople: 1,
+        assignmentMode: 'DIRECT',
+      })
+      .expect(201);
+    const [forAlice, forBob] = (
+      await assign(manager, taskId, [alice.id, bob.id], 201)
+    ).body;
+    const aliceR = (await accept(alice, forAlice).expect(200)).body;
+    const list = (caller: TestUser, userId: string, extra = '') =>
+      api(app, caller)
+        .get(
+          `/tasks?workspaceId=${workspaceId}&responsibleUserId=${userId}${extra}`,
+        )
+        .expect(200);
+
+    const byAlice = await list(manager, alice.id, '&page=1&pageSize=1');
+    expect(byAlice.body).toMatchObject({ total: 1, page: 1, pageSize: 1 });
+    expect(byAlice.body.items.map((t: { id: string }) => t.id)).toEqual([
+      taskId,
+    ]);
+    // PENDING chưa phải R.
+    expect((await list(manager, bob.id)).body.total).toBe(0);
+    // Member thấy task của team mình; carol ngoài team không thấy task nào.
+    expect((await list(bob, alice.id)).body.total).toBe(1);
+    expect((await list(carol, alice.id)).body.total).toBe(0);
+
+    await accept(bob, forBob).expect(200);
+    await api(app, manager)
+      .post(`/assignments/${aliceR.id}/manager-end`)
+      .send({ reason: 'Chuyển việc', expectedVersion: aliceR.version })
+      .expect(200);
+    expect((await list(manager, alice.id)).body.total).toBe(0);
+    expect((await list(manager, bob.id)).body.total).toBe(1);
+  });
 });
