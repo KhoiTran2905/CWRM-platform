@@ -127,7 +127,7 @@ backend/
 
 ## Phạm vi hiện tại
 
-Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. WP-015B thêm Milestone API (4 endpoint) theo revision `0.3.6-draft`. Chưa triển khai phân công, Open Work, dependency, blocker, risk hoặc AI.
+Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. WP-015B thêm Milestone API (4 endpoint) theo revision `0.3.6-draft`. WP-024A (CWRM-44) thêm Direct Assignment (6 endpoint). Chưa triển khai withdrawal/replacement, Open Work, RACI, dependency, blocker, risk snapshot hoặc AI.
 
 Các endpoint đã có:
 
@@ -157,6 +157,10 @@ Thêm ở WP-015A (5 endpoint):
 Thêm ở WP-015B (4 endpoint):
 
 - `GET`/`POST /teams/{teamId}/milestones`, `PATCH /milestones/{milestoneId}`, `POST /milestones/{milestoneId}/confirm-completion`
+
+Thêm ở WP-024A (6 endpoint):
+
+- `GET /assignments`, `GET /tasks/{taskId}/assignments`, `POST /tasks/{taskId}/direct-assignments`, `POST /assignments/{assignmentId}/respond`, `POST /assignments/{assignmentId}/manager-end`, `PATCH /assignments/{assignmentId}/task-role`
 
 Tất cả nằm dưới tiền tố `/api/v1`.
 
@@ -206,6 +210,15 @@ Milestone (WP-015B, CWRM-43) theo M-01–M-08 PM duyệt ở CWRM-39 #10349 (M-0
 - M-05: tạo task vào milestone COMPLETED, hoặc sửa task để chuyển vào hay ra khỏi milestone COMPLETED, trả 422 `INVALID_STATE_TRANSITION` (`details.milestoneId`, `details.milestoneStatus`) và không ghi gì. Gửi lại đúng milestone đang có là no-op. Thứ tự kiểm ở `PATCH /tasks/{taskId}`: tham chiếu, `expectedVersion`, task DONE, milestone COMPLETED, lý do, no-op.
 - Khóa: xác nhận khóa milestone `FOR UPDATE`; tạo/sửa task khi đổi milestone khóa milestone cũ và mới `FOR SHARE` theo thứ tự id. Vì vậy tập task không đổi được giữa lúc đếm và lúc ghi COMPLETED, và không có deadlock. API đổi status task (WP khác) cũng phải khóa milestone như vậy.
 - Audit `MILESTONE_CREATED`, `MILESTONE_UPDATED`, `MILESTONE_COMPLETED`. Migration `20261205000000_wp015b_milestone` thêm `status`, `confirmed_at`, `confirmed_by_user_id`, `version` và CHECK: COMPLETED đi cùng đủ hai mốc xác nhận.
+
+Direct Assignment (WP-024A, CWRM-44):
+
+- `expectedVersion` của `direct-assignments` là version của **task**; thành công tăng version task vì `occupiedSlots` đổi. `respond`, `manager-end`, `task-role` dùng version của **assignment**. Respond và manager-end cũng tăng version task.
+- Mọi thao tác ghi khóa task `FOR UPDATE` rồi mới khóa assignment, nên hai request tranh slot không vượt `requiredPeople` (409 `CAPACITY_EXCEEDED` hoặc `VERSION_CONFLICT`). `occupiedSlots` = R Accepted hiệu lực + Direct Pending.
+- Người nhận phải là thành viên ACTIVE của team và workspace (400 kèm `details.invalidUserIds`); đã là R hoặc đang có Direct Pending trả 409 `UNIQUE_CONFLICT`. Accept tạo R nhưng không Start task; Decline không bắt buộc lý do, lưu `responseReason` nếu có và trả slot. Hủy đề nghị giữ status `PENDING_ACCEPTANCE` với `endedReason=CANCELLED_BY_MANAGER`; kết thúc R cuối trả 422 `RESPONSIBILITY_REQUIRED`.
+- Task REVIEW trả 422 `ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW`, task DONE trả 422 `INVALID_STATE_TRANSITION`. `PATCH /tasks/{taskId}/required-people` không giảm dưới `occupiedSlots` (409 `CAPACITY_EXCEEDED`, C34-06.5). Role đang là Task Role thì không xóa được.
+- Audit `ASSIGNMENT_CREATED`, `ASSIGNMENT_ACCEPTED`, `ASSIGNMENT_DECLINED`, `ASSIGNMENT_CANCELLED`, `ASSIGNMENT_ENDED`, `ASSIGNMENT_TASK_ROLE_CHANGED` (kèm reason). Migration `20261207000000_wp024a_direct_assignment` tạo bảng `assignments` với partial unique cho R hiệu lực, Direct Pending, replacement chờ và CHECK trạng thái.
+- `AssignmentService.isActiveResponsible(tx, scope)` là adapter cho `AI_ASSIGNMENT_ACCESS` của CWRM-46: chỉ true với assignment ACCEPTED chưa kết thúc và giữ `FOR SHARE` trên dòng đó tới khi commit.
 
 Mọi mốc thời gian nghiệp vụ (`respondedAt`, `declaredAt`, `approvedAt`, `audit_logs.created_at`...) lấy từ đồng hồ của ứng dụng (`src/common/clock.ts`), không lấy từ `now()` của PostgreSQL. `audit_logs` có trigger chặn UPDATE/DELETE; mọi thay đổi ở trên đều ghi audit trong cùng transaction.
 
