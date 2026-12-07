@@ -2,6 +2,8 @@ import { accessToken, backendRequest } from "@/lib/auth/server";
 import type { TaskFormOptions } from "@/components/task/types";
 
 interface PageResponse<T> {
+  page?: number;
+  pageSize?: number;
   items?: T[];
   total?: number;
 }
@@ -25,6 +27,7 @@ async function fetchAllCatalogPages<T>(
 ): Promise<{ items: T[]; failed: boolean; truncated: boolean }> {
   const items: T[] = [];
   let truncated = false;
+  let expectedTotal: number | undefined;
 
   try {
     for (let page = 1; page <= maxPages; page += 1) {
@@ -32,17 +35,52 @@ async function fetchAllCatalogPages<T>(
       const res = await requestFn<PageResponse<T>>(
         `${pathPrefix}${separator}page=${page}&pageSize=${pageSize}`,
       );
-      const batch = res?.items ?? [];
+      if (
+        !res ||
+        !Array.isArray(res.items) ||
+        typeof res.total !== "number" ||
+        !Number.isInteger(res.total) ||
+        res.total < 0
+      ) {
+        return { items: [], failed: true, truncated: false };
+      }
+      if (
+        res.page !== undefined &&
+        (!Number.isInteger(res.page) || res.page !== page)
+      ) {
+        return { items: [], failed: true, truncated: false };
+      }
+      const effectivePageSize =
+        res.pageSize === undefined ? pageSize : res.pageSize;
+      if (
+        !Number.isInteger(effectivePageSize) ||
+        effectivePageSize < 1 ||
+        effectivePageSize > pageSize ||
+        res.items.length > effectivePageSize
+      ) {
+        return { items: [], failed: true, truncated: false };
+      }
+      if (expectedTotal === undefined) {
+        expectedTotal = res.total;
+      } else if (expectedTotal !== res.total) {
+        return { items: [], failed: true, truncated: false };
+      }
+
+      const batch = res.items;
       items.push(...batch);
-      const total = typeof res?.total === "number" ? res.total : undefined;
-      if (batch.length < pageSize) {
+
+      if (items.length > expectedTotal) {
+        return { items: [], failed: true, truncated: false };
+      }
+      if (items.length === expectedTotal) {
         break;
       }
-      if (total !== undefined && items.length >= total) {
-        break;
+      if (batch.length < effectivePageSize) {
+        // Trang ngắn bất thường khi chưa đủ total -> coi là danh mục lỗi/thiếu.
+        return { items: [], failed: true, truncated: false };
       }
       if (page === maxPages) {
-        truncated = total === undefined || items.length < total;
+        truncated = items.length < expectedTotal;
       }
     }
     return { items, failed: false, truncated };
