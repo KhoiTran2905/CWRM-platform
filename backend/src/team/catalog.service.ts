@@ -168,6 +168,9 @@ export class CatalogService {
                 tasks: await tx.taskRoleRequirement.count({
                   where: { roleId: id },
                 }),
+                assignments: await tx.assignment.count({
+                  where: { taskRoleId: id },
+                }),
               }
             : {
                 members: await tx.memberSkill.count({ where: { skillId: id } }),
@@ -325,7 +328,7 @@ function inUse(kind: LabelKind, references: Record<string, number>) {
     'UNIQUE_CONFLICT',
     409,
     kind === 'role'
-      ? 'Role đang được dùng làm Main Role hoặc yêu cầu của task nên không xóa được.'
+      ? 'Role đang được dùng làm Main Role, yêu cầu của task hoặc Task Role của assignment nên không xóa được.'
       : 'Skill đang được Member khai hoặc được task yêu cầu nên không xóa được.',
     { reason: 'IN_USE', references },
   );
