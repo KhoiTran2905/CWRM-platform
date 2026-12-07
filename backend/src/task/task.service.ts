@@ -80,11 +80,7 @@ export const TASK_SELECT = {
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 /** Bộ lọc của GET /tasks cần module chưa triển khai (P-02 của 0.3.4-draft, EST-03). */
-const UNSUPPORTED_FILTERS = [
-  'openWorkState',
-  'responsibleUserId',
-  'riskLevel',
-] as const;
+const UNSUPPORTED_FILTERS = ['openWorkState', 'riskLevel'] as const;
 
 interface LockedTask {
   id: string;
@@ -147,6 +143,18 @@ export class TaskService {
       ...(query.assignmentMode ? { assignmentMode: query.assignmentMode } : {}),
       ...(query.accountableUserId
         ? { accountableUserId: query.accountableUserId }
+        : {}),
+      // R = assignment ACCEPTED chưa kết thúc, cùng định nghĩa với responsibleUserIds của formatTask.
+      ...(query.responsibleUserId
+        ? {
+            assignments: {
+              some: {
+                userId: query.responsibleUserId,
+                status: 'ACCEPTED',
+                endedAt: null,
+              },
+            },
+          }
         : {}),
       ...(query.deadlineBefore || query.deadlineAfter
         ? {

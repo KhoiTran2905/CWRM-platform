@@ -42,7 +42,7 @@ export class TaskController {
   @ApiOperation({
     operationId: 'listTasks',
     summary:
-      'riskLevel, responsibleUserId, openWorkState chưa hỗ trợ: trả 422 FILTER_NOT_AVAILABLE (P-02).',
+      'riskLevel, openWorkState chưa hỗ trợ: trả 422 FILTER_NOT_AVAILABLE (P-02).',
   })
   @ApiOkResponse({ description: 'TaskPage theo contract' })
   list(
