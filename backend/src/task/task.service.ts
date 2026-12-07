@@ -65,11 +65,16 @@ export const TASK_SELECT = {
       userId: true,
       status: true,
       source: true,
+      replacesAssignmentId: true,
       confirmedAt: true,
       effortEstimateHours: true,
       remainingEffortHours: true,
       user: { select: { displayName: true } },
       taskRole: { select: { name: true } },
+      withdrawalRequests: {
+        where: { status: 'PENDING' },
+        select: { id: true },
+      },
     },
     orderBy: { createdAt: 'asc' },
   },
@@ -841,6 +846,35 @@ export function formatTask(
   }
   if (myRequestStatus === 'PENDING') {
     availableActions.push('WITHDRAW_OPEN_WORK_REQUEST');
+  }
+  const withdrawing = responsible.filter(
+    (a) => a.withdrawalRequests.length > 0,
+  );
+  const mine = responsible.find((a) => a.userId === viewerUserId);
+  if (mine && assignable && mine.withdrawalRequests.length === 0) {
+    availableActions.push('REQUEST_WITHDRAWAL');
+  }
+  if (mine && mine.withdrawalRequests.length > 0) {
+    availableActions.push('CANCEL_WITHDRAWAL');
+  }
+  if (isManager && withdrawing.length > 0) {
+    // Duyệt rút cần task cho phép đổi assignment và còn R khác; R cuối phải qua replacement.
+    if (assignable && responsible.length > 1) {
+      availableActions.push('APPROVE_WITHDRAWAL');
+    }
+    availableActions.push('REJECT_WITHDRAWAL');
+  }
+  const replacing = new Set(
+    row.assignments
+      .filter((a) => a.status === 'PENDING_ACCEPTANCE')
+      .map((a) => a.replacesAssignmentId),
+  );
+  if (
+    isManager &&
+    assignable &&
+    responsible.some((a) => !replacing.has(a.id))
+  ) {
+    availableActions.push('CREATE_REPLACEMENT');
   }
   return {
     id: row.id,

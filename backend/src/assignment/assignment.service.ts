@@ -15,6 +15,7 @@ import type {
   ReasonVersionRequest,
   TaskRolePatchRequest,
 } from './assignment.dto.js';
+import type { AssignmentReplacementRequest } from './withdrawal.dto.js';
 
 type Db = Prisma.TransactionClient;
 
@@ -59,13 +60,14 @@ export interface LockedTask {
   version: number;
 }
 
-interface LockedAssignment {
+export interface LockedAssignment {
   id: string;
   task_id: string;
   user_id: string;
   status: string;
   source: string;
   task_role_id: string | null;
+  replaces_assignment_id: string | null;
   ended_at: Date | null;
   version: number;
 }
@@ -242,6 +244,23 @@ export class AssignmentService {
       if (input.response === 'ACCEPTED') {
         // Bị gỡ khỏi team sau khi được mời thì không nhận R được nữa.
         await assertActiveTeamMembers(tx, task.team_id, [actorUserId], true);
+        const active = await activeAssignments(tx, task.id);
+        // Có thể vừa có replacement chờ vừa được Direct/Open Work cho cùng task: chỉ một lần trở thành R.
+        if (
+          active.some(
+            (row) => row.user_id === actorUserId && row.status === 'ACCEPTED',
+          )
+        ) {
+          throw new ApiException(
+            'UNIQUE_CONFLICT',
+            409,
+            'Bạn đã là R của task này.',
+            { conflictingUserIds: [actorUserId] },
+          );
+        }
+        if (assignment.replaces_assignment_id) {
+          await this.replaceOld(tx, task, assignment, active, actorUserId, now);
+        }
         updated = await tx.assignment.update({
           where: { id: assignmentId },
           data: {
@@ -304,16 +323,7 @@ export class AssignmentService {
       assertNotEnded(assignment);
       assertAssignable(task.status);
       if (assignment.status === 'ACCEPTED') {
-        const otherResponsible = (await activeAssignments(tx, task.id)).some(
-          (row) => row.status === 'ACCEPTED' && row.id !== assignmentId,
-        );
-        if (!otherResponsible) {
-          throw new ApiException(
-            'RESPONSIBILITY_REQUIRED',
-            422,
-            'Không kết thúc được R cuối khi task chưa có R Accepted khác; hãy dùng replacement.',
-          );
-        }
+        await assertOtherResponsible(tx, task.id, assignmentId);
       }
 
       const now = this.clock.now();
@@ -345,9 +355,157 @@ export class AssignmentService {
         reason: input.reason,
         at: now,
       });
+      await settleWithdrawal(tx, this.audit, assignmentId, actorUserId, now);
       await bumpTask(tx, task.id, now);
       return formatAssignment(updated);
     });
+  }
+
+  /**
+   * Replacement cho một R Accepted: tạo PENDING_ACCEPTANCE với replacesAssignmentId, R cũ giữ hiệu lực tới khi
+   * người mới Accept. Pending replacement không chiếm slot; tối đa một replacement chờ mỗi assignment (partial unique).
+   * expectedVersion là version của assignment bị thay; tạo thành công tăng version task như mọi lần tạo assignment.
+   */
+  createReplacement(
+    assignmentId: string,
+    access: WorkspaceAccess,
+    actorUserId: string,
+    input: AssignmentReplacementRequest,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const { task, assignment } = await lockAssignment(tx, assignmentId);
+      if (assignment.version !== input.expectedVersion) {
+        throw versionConflict(assignment.version);
+      }
+      assertNotEnded(assignment);
+      if (assignment.status !== 'ACCEPTED') {
+        throw new ApiException(
+          'INVALID_STATE_TRANSITION',
+          422,
+          'Chỉ thay được R đang Accepted; đề nghị chờ phản hồi thì hủy và giao lại.',
+          { currentStatus: assignment.status },
+        );
+      }
+      assertAssignable(task.status);
+      const taskRoleId =
+        input.taskRoleId === undefined
+          ? assignment.task_role_id
+          : input.taskRoleId;
+      if (input.taskRoleId) {
+        await assertTaskRole(tx, access.workspaceId, input.taskRoleId);
+      }
+      await assertActiveTeamMembers(tx, task.team_id, [
+        input.replacementUserId,
+      ]);
+      const active = await activeAssignments(tx, task.id);
+      if (
+        active.some(
+          (row) =>
+            row.user_id === input.replacementUserId &&
+            (row.status === 'ACCEPTED' || row.source === 'DIRECT'),
+        )
+      ) {
+        throw new ApiException(
+          'UNIQUE_CONFLICT',
+          409,
+          'Người thay đã là R hoặc đang có đề nghị Direct chờ phản hồi trên task này.',
+          { conflictingUserIds: [input.replacementUserId] },
+        );
+      }
+      if (
+        active.some(
+          (row) =>
+            row.status === 'PENDING_ACCEPTANCE' &&
+            row.replaces_assignment_id === assignmentId,
+        )
+      ) {
+        throw new ApiException(
+          'UNIQUE_CONFLICT',
+          409,
+          'Assignment này đã có một replacement đang chờ phản hồi.',
+          { replacesAssignmentId: assignmentId },
+        );
+      }
+
+      const now = this.clock.now();
+      const row = await tx.assignment.create({
+        data: {
+          taskId: task.id,
+          userId: input.replacementUserId,
+          assignedByUserId: actorUserId,
+          status: 'PENDING_ACCEPTANCE',
+          source: 'REPLACEMENT',
+          replacesAssignmentId: assignmentId,
+          taskRoleId,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+        select: ASSIGNMENT_SELECT,
+      });
+      await this.audit.append(tx, {
+        actorUserId,
+        objectType: 'ASSIGNMENT',
+        objectId: row.id,
+        action: 'ASSIGNMENT_CREATED',
+        after: { ...auditView(row), replacesAssignmentId: assignmentId },
+        reason: input.reason,
+        at: now,
+      });
+      await bumpTask(tx, task.id, now);
+      return formatAssignment(row);
+    });
+  }
+
+  /**
+   * Accept replacement: kết thúc R cũ (REPLACED) trong cùng transaction với việc kích hoạt R mới, nên số R không
+   * giảm ở bất kỳ thời điểm commit nào. R cũ đã kết thúc trước đó thì R mới chiếm slot như Accept thường.
+   */
+  private async replaceOld(
+    tx: Db,
+    task: LockedTask,
+    replacement: LockedAssignment,
+    active: ActiveAssignment[],
+    actorUserId: string,
+    now: Date,
+  ) {
+    const oldId = replacement.replaces_assignment_id as string;
+    const [old] = await tx.$queryRaw<LockedAssignment[]>`
+      SELECT id, status::text AS status, ended_at, version
+      FROM assignments WHERE id = ${oldId}::uuid FOR UPDATE`;
+    if (old.ended_at || old.status !== 'ACCEPTED') {
+      const occupiedSlots = countOccupied(active);
+      if (occupiedSlots + 1 > task.required_people) {
+        throw new ApiException(
+          'CAPACITY_EXCEEDED',
+          409,
+          'R cũ đã kết thúc và task không còn chỗ trống cho replacement.',
+          { requiredPeople: task.required_people, occupiedSlots },
+        );
+      }
+      return;
+    }
+    const ended = await tx.assignment.update({
+      where: { id: oldId },
+      data: {
+        endedAt: now,
+        endedByUserId: actorUserId,
+        endedReason: 'REPLACED',
+        version: { increment: 1 },
+        updatedAt: now,
+      },
+      select: ASSIGNMENT_SELECT,
+    });
+    await this.audit.append(tx, {
+      actorUserId,
+      objectType: 'ASSIGNMENT',
+      objectId: oldId,
+      action: 'ASSIGNMENT_REPLACED',
+      before: { status: old.status, version: old.version },
+      after: { ...auditView(ended), replacedByAssignmentId: replacement.id },
+      at: now,
+    });
+    await settleWithdrawal(tx, this.audit, oldId, actorUserId, now);
   }
 
   /** Task Role chỉ là nhãn, không cấp quyền; đổi cần lý do và ghi lịch sử trong audit. No-op giữ version. */
@@ -439,7 +597,7 @@ export async function lockTask(tx: Db, taskId: string): Promise<LockedTask> {
 }
 
 /** Thứ tự khóa task → assignment, giống createDirect, để không deadlock. taskId của assignment không đổi. */
-async function lockAssignment(tx: Db, assignmentId: string) {
+export async function lockAssignment(tx: Db, assignmentId: string) {
   const ref = await tx.assignment.findUnique({
     where: { id: assignmentId },
     select: { taskId: true },
@@ -447,18 +605,83 @@ async function lockAssignment(tx: Db, assignmentId: string) {
   if (!ref) throw assignmentNotFound();
   const task = await lockTask(tx, ref.taskId);
   const [assignment] = await tx.$queryRaw<LockedAssignment[]>`
-    SELECT id, task_id, user_id, status::text AS status, source::text AS source, task_role_id, ended_at, version
+    SELECT id, task_id, user_id, status::text AS status, source::text AS source, task_role_id,
+      replaces_assignment_id, ended_at, version
     FROM assignments WHERE id = ${assignmentId}::uuid FOR UPDATE`;
   if (!assignment) throw assignmentNotFound();
   return { task, assignment };
 }
 
+interface ActiveAssignment {
+  id: string;
+  user_id: string;
+  status: string;
+  source: string;
+  replaces_assignment_id: string | null;
+}
+
 export async function activeAssignments(tx: Db, taskId: string) {
-  return tx.$queryRaw<
-    Array<{ id: string; user_id: string; status: string; source: string }>
-  >`
-    SELECT id, user_id, status::text AS status, source::text AS source
+  return tx.$queryRaw<ActiveAssignment[]>`
+    SELECT id, user_id, status::text AS status, source::text AS source, replaces_assignment_id
     FROM assignments WHERE task_id = ${taskId}::uuid AND ended_at IS NULL`;
+}
+
+/** Không kết thúc R cuối khi task chưa có R Accepted khác; người dùng phải đi qua replacement. */
+export async function assertOtherResponsible(
+  tx: Db,
+  taskId: string,
+  assignmentId: string,
+) {
+  const other = (await activeAssignments(tx, taskId)).some(
+    (row) => row.status === 'ACCEPTED' && row.id !== assignmentId,
+  );
+  if (!other) {
+    throw new ApiException(
+      'RESPONSIBILITY_REQUIRED',
+      422,
+      'Không kết thúc được R cuối khi task chưa có R Accepted khác; hãy dùng replacement.',
+    );
+  }
+}
+
+/**
+ * R kết thúc bằng đường khác (Manager kết thúc, replacement) thì yêu cầu rút việc PENDING của R đó coi như đã được
+ * đáp ứng: chuyển APPROVED với người và thời điểm của thao tác kết thúc, ghi audit.
+ */
+export async function settleWithdrawal(
+  tx: Db,
+  audit: AuditService,
+  assignmentId: string,
+  actorUserId: string,
+  now: Date,
+) {
+  const pending = await tx.withdrawalRequest.findFirst({
+    where: { assignmentId, status: 'PENDING' },
+    select: { id: true, version: true },
+  });
+  if (!pending) return;
+  const decisionReason = 'Assignment đã kết thúc.';
+  await tx.withdrawalRequest.update({
+    where: { id: pending.id },
+    data: {
+      status: 'APPROVED',
+      decidedByUserId: actorUserId,
+      decidedAt: now,
+      decisionReason,
+      version: { increment: 1 },
+      updatedAt: now,
+    },
+  });
+  await audit.append(tx, {
+    actorUserId,
+    objectType: 'WITHDRAWAL_REQUEST',
+    objectId: pending.id,
+    action: 'WITHDRAWAL_APPROVED',
+    before: { status: 'PENDING', version: pending.version },
+    after: { status: 'APPROVED', version: pending.version + 1 },
+    reason: decisionReason,
+    at: now,
+  });
 }
 
 /** occupiedSlots = R Accepted hiệu lực + Direct Pending; request Open Work và replacement Pending không tính. */
