@@ -70,6 +70,7 @@ describe('WP-025 · Open Work API với PostgreSQL', () => {
       dave,
       carol,
       workspaceId,
+      teamId,
       roleId: role.body.id as string,
       taskId: task.body.id as string,
     };
@@ -382,5 +383,98 @@ describe('WP-025 · Open Work API với PostgreSQL', () => {
       state: 'OPEN',
       closedReason: null,
     });
+  });
+
+  it('giảm requiredPeople xuống bằng số R: đóng FILLED, reject Pending cùng transaction; tăng lại không tự mở (C50-RV02)', async () => {
+    const { manager, alice, bob, taskId } = await setup(3);
+    await open(manager, taskId);
+    const forAlice = (await apply(alice, taskId)).body;
+    const forBob = (await apply(bob, taskId)).body;
+    await approve(manager, forAlice.id, taskId, 200);
+
+    const setRequired = async (requiredPeople: number) =>
+      api(app, manager)
+        .patch(`/tasks/${taskId}/required-people`)
+        .send({ requiredPeople, expectedVersion: await version(taskId) })
+        .expect(200);
+    const reduced = await setRequired(1);
+    expect(reduced.body).toMatchObject({
+      requiredPeople: 1,
+      openWork: {
+        state: 'CLOSED',
+        closedReason: 'FILLED',
+        acceptedCount: 1,
+        pendingRequestCount: 0,
+      },
+    });
+    expect(
+      await prisma.openWorkRequest.findUniqueOrThrow({
+        where: { id: forBob.id },
+      }),
+    ).toMatchObject({
+      status: 'REJECTED',
+      decisionReasonCode: 'FILLED',
+      decidedByUserId: null,
+    });
+    const raised = await setRequired(3);
+    expect(raised.body.openWork).toMatchObject({
+      state: 'CLOSED',
+      closedReason: 'FILLED',
+    });
+  });
+
+  it('GET /tasks lọc openWorkState theo trạng thái thực tế, trước phân trang, đúng ACL (C50-RV01)', async () => {
+    const { manager, bob, carol, workspaceId, teamId, taskId } = await setup();
+    const create = async (title: string) =>
+      (
+        await api(app, manager)
+          .post('/tasks')
+          .send({
+            teamId,
+            title,
+            accountableUserId: manager.id,
+            priority: 'MEDIUM',
+            deadlineAt: '2026-12-14T10:00:00Z',
+            deadlineType: 'FLEXIBLE',
+            requiredPeople: 1,
+            assignmentMode: 'OPEN_WORK',
+          })
+          .expect(201)
+      ).body.id as string;
+    const notOpened = await create('Chưa mở');
+    const full = await create('Tạm đầy');
+    const closed = await create('Đã đóng');
+    await open(manager, taskId);
+    await open(manager, full);
+    await api(app, manager)
+      .post(`/tasks/${full}/direct-assignments`)
+      .send({ userIds: [bob.id], expectedVersion: await version(full) })
+      .expect(201);
+    await open(manager, closed);
+    await api(app, manager)
+      .post(`/tasks/${closed}/open-work/close`)
+      .send({ expectedVersion: await version(closed) })
+      .expect(200);
+
+    const ids = async (state: string, caller = manager, extra = '') => {
+      const res = await api(app, caller)
+        .get(
+          `/tasks?workspaceId=${workspaceId}&assignmentMode=OPEN_WORK&openWorkState=${state}${extra}`,
+        )
+        .expect(200);
+      return {
+        total: res.body.total as number,
+        ids: res.body.items.map((t: { id: string }) => t.id) as string[],
+      };
+    };
+    expect(await ids('OPEN', manager, '&pageSize=1')).toEqual({
+      total: 1,
+      ids: [taskId],
+    });
+    expect(await ids('TEMPORARILY_FULL')).toEqual({ total: 1, ids: [full] });
+    expect(await ids('CLOSED')).toEqual({ total: 1, ids: [closed] });
+    expect(await ids('NOT_OPENED')).toEqual({ total: 1, ids: [notOpened] });
+    expect((await ids('OPEN', bob)).total).toBe(1);
+    expect((await ids('OPEN', carol)).total).toBe(0);
   });
 });

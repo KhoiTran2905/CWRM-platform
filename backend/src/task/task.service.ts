@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { countOccupied } from '../assignment/assignment.service.js';
+import {
+  closeOpenWork,
+  countOccupied,
+} from '../assignment/assignment.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
@@ -80,7 +83,7 @@ export const TASK_SELECT = {
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 /** Bộ lọc của GET /tasks cần module chưa triển khai (P-02 của 0.3.4-draft, EST-03). */
-const UNSUPPORTED_FILTERS = ['openWorkState', 'riskLevel'] as const;
+const UNSUPPORTED_FILTERS = ['riskLevel'] as const;
 
 interface LockedTask {
   id: string;
@@ -131,6 +134,9 @@ export class TaskService {
     }
 
     const where: Prisma.TaskWhereInput = {
+      ...(query.openWorkState
+        ? await this.openWorkStateWhere(access.workspaceId, query.openWorkState)
+        : {}),
       team: {
         workspaceId: access.workspaceId,
         ...(access.role === 'MANAGER'
@@ -184,6 +190,34 @@ export class TaskService {
       total,
       items: rows.map((row) => formatTask(row, access.role, userId)),
     };
+  }
+
+  /**
+   * C50-RV01: cùng định nghĩa openWorkState với formatTask. OPEN và TEMPORARILY_FULL phụ thuộc số đếm assignment
+   * nên lấy id bằng SQL; điều kiện nằm trong where nên lọc trước phân trang.
+   */
+  private async openWorkStateWhere(
+    workspaceId: string,
+    state: string,
+  ): Promise<Prisma.TaskWhereInput> {
+    if (state === 'CLOSED') return { openWorkClosedAt: { not: null } };
+    if (state === 'NOT_OPENED') {
+      return { openWorkOpenedAt: null, openWorkClosedAt: null };
+    }
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT t.id FROM tasks t
+      JOIN teams tm ON tm.id = t.team_id
+      CROSS JOIN LATERAL (
+        SELECT
+          count(*) FILTER (WHERE a.status = 'ACCEPTED' OR (a.status = 'PENDING_ACCEPTANCE' AND a.source = 'DIRECT')) AS occupied,
+          count(*) FILTER (WHERE a.status = 'ACCEPTED') AS accepted
+        FROM assignments a WHERE a.task_id = t.id AND a.ended_at IS NULL
+      ) c
+      WHERE tm.workspace_id = ${workspaceId}::uuid
+        AND t.open_work_opened_at IS NOT NULL AND t.open_work_closed_at IS NULL
+        AND (c.occupied >= t.required_people AND c.accepted < t.required_people)
+          = ${state === 'TEMPORARILY_FULL'}`;
+    return { id: { in: rows.map((row) => row.id) } };
   }
 
   async get(taskId: string, access: WorkspaceAccess, userId: string) {
@@ -460,6 +494,17 @@ export class TaskService {
         );
       }
       const now = this.clock.now();
+      const accepted = current.assignments.filter(
+        (a) => a.status === 'ACCEPTED',
+      ).length;
+      // C50-RV02: giảm xuống bằng số R thì đóng FILLED và reject Pending như khi duyệt đủ người; đã đóng thì không mở lại.
+      if (
+        current.openWorkOpenedAt &&
+        !current.openWorkClosedAt &&
+        accepted >= input.requiredPeople
+      ) {
+        await closeOpenWork(tx, taskId, 'FILLED', null, now);
+      }
       const updated = await tx.task.update({
         where: { id: taskId },
         data: {
