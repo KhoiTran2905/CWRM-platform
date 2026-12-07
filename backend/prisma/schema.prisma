@@ -118,6 +118,9 @@ model Account {
   approvedCapacities   MemberCapacity[]      @relation("CapacityApprover")
   auditLogs            AuditLog[]
   confirmedMilestones  Milestone[]           @relation("MilestoneConfirmer")
+  assignments          Assignment[]          @relation("AssignmentUser")
+  assignedAssignments  Assignment[]          @relation("AssignmentAssigner")
+  endedAssignments     Assignment[]          @relation("AssignmentEnder")
 
   @@map("accounts")
 }
@@ -220,6 +223,7 @@ model Role {
   workspace        Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   teamMemberships  TeamMembership[]
   taskRequirements TaskRoleRequirement[]
+  assignments      Assignment[]
 
   @@unique([workspaceId, name])
   @@map("roles")
@@ -309,12 +313,75 @@ model Task {
   accountableMembership      TeamMembership          @relation(fields: [teamId, accountableUserId], references: [teamId, userId], onDelete: Restrict)
   roleRequirements           TaskRoleRequirement[]
   skillRequirements          TaskSkillRequirement[]
+  assignments                Assignment[]
 
   @@unique([teamId, id])
   @@index([teamId, status, deadlineAt])
   @@index([accountableUserId, status])
   @@index([milestoneId])
   @@map("tasks")
+}
+
+/// WP-024A. R hiệu lực là ACCEPTED chưa kết thúc (ended_at rỗng). Partial unique và CHECK nằm trong migration SQL.
+enum AssignmentStatus {
+  PENDING_ACCEPTANCE
+  ACCEPTED
+  DECLINED
+
+  @@map("assignment_status")
+}
+
+enum AssignmentSource {
+  DIRECT
+  OPEN_WORK
+  REPLACEMENT
+
+  @@map("assignment_source")
+}
+
+enum AssignmentEndedReason {
+  DECLINED
+  CANCELLED_BY_MANAGER
+  WITHDRAWN
+  REPLACED
+  ENDED_BY_MANAGER
+
+  @@map("assignment_ended_reason")
+}
+
+model Assignment {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  taskId               String                 @map("task_id") @db.Uuid
+  userId               String                 @map("user_id") @db.Uuid
+  assignedByUserId     String                 @map("assigned_by_user_id") @db.Uuid
+  status               AssignmentStatus
+  source               AssignmentSource
+  /// FK tới open_work_requests thêm ở WP-025 khi có bảng.
+  openWorkRequestId    String?                @unique @map("open_work_request_id") @db.Uuid
+  taskRoleId           String?                @map("task_role_id") @db.Uuid
+  replacesAssignmentId String?                @map("replaces_assignment_id") @db.Uuid
+  respondedAt          DateTime?              @map("responded_at") @db.Timestamptz(3)
+  responseReason       String?                @map("response_reason") @db.Text
+  endedAt              DateTime?              @map("ended_at") @db.Timestamptz(3)
+  endedByUserId        String?                @map("ended_by_user_id") @db.Uuid
+  endedReason          AssignmentEndedReason? @map("ended_reason")
+  confirmedAt          DateTime?              @map("confirmed_at") @db.Timestamptz(3)
+  effortEstimateHours  Decimal?               @map("effort_estimate_hours") @db.Decimal(8, 2)
+  remainingEffortHours Decimal?               @map("remaining_effort_hours") @db.Decimal(8, 2)
+  version              Int                    @default(1)
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  task                 Task                   @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  user                 Account                @relation("AssignmentUser", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy           Account                @relation("AssignmentAssigner", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+  endedBy              Account?               @relation("AssignmentEnder", fields: [endedByUserId], references: [id], onDelete: Restrict)
+  taskRole             Role?                  @relation(fields: [taskRoleId], references: [id], onDelete: Restrict)
+  replaces             Assignment?            @relation("AssignmentReplacement", fields: [replacesAssignmentId], references: [id], onDelete: Restrict)
+  replacedBy           Assignment[]           @relation("AssignmentReplacement")
+
+  @@index([userId, status, endedAt])
+  @@index([taskId, status, endedAt])
+  @@map("assignments")
 }
 
 model TaskRoleRequirement {

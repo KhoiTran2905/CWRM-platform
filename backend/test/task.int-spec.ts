@@ -145,7 +145,11 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
         affectedTaskCount: 0,
         risk: null,
         myRequestStatus: null,
-        availableActions: ['EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE'],
+        availableActions: [
+          'EDIT_TASK',
+          'UPDATE_REQUIRED_PEOPLE',
+          'CREATE_DIRECT_ASSIGNMENT',
+        ],
         startedAt: null,
         completedAt: null,
       });

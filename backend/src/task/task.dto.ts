@@ -50,7 +50,7 @@ export const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 /** UUID viết hoa hay thường là cùng một id; PostgreSQL trả chữ thường nên chuẩn hóa để so sánh liên kết và no-op đúng. */
-const lowerCase = ({ value }: { value: unknown }) =>
+export const lowerCase = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.toLowerCase() : value;
 
 /** RFC 3339 date-time của contract: phải có giờ và múi giờ (Z hoặc ±hh:mm). */
@@ -72,7 +72,7 @@ export function DateTimeField(field: string): PropertyDecorator {
 /** Trường không bắt buộc nhưng không nhận null (IsOptional của class-validator bỏ qua cả null). */
 export const Optional = () => ValidateIf((_object, value) => value !== undefined);
 /** Trường không bắt buộc và nhận null. */
-const NullableOptional = () =>
+export const NullableOptional = () =>
   ValidateIf((_object, value) => value !== undefined && value !== null);
 
 const EFFORT_RULE = {

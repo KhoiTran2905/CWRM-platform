@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { countOccupied } from '../assignment/assignment.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
@@ -53,6 +54,22 @@ const TASK_SELECT = {
   },
   roleRequirements: { select: { roleId: true }, orderBy: { roleId: 'asc' } },
   skillRequirements: { select: { skillId: true }, orderBy: { skillId: 'asc' } },
+  /** Assignment chưa kết thúc: đủ để tính R, occupiedSlots và action của người xem. */
+  assignments: {
+    where: { endedAt: null },
+    select: {
+      id: true,
+      userId: true,
+      status: true,
+      source: true,
+      confirmedAt: true,
+      effortEstimateHours: true,
+      remainingEffortHours: true,
+      user: { select: { displayName: true } },
+      taskRole: { select: { name: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
 } as const;
 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
@@ -152,16 +169,16 @@ export class TaskService {
       page: query.page,
       pageSize: query.pageSize,
       total,
-      items: rows.map((row) => formatTask(row, access.role)),
+      items: rows.map((row) => formatTask(row, access.role, userId)),
     };
   }
 
-  async get(taskId: string, access: WorkspaceAccess) {
+  async get(taskId: string, access: WorkspaceAccess, userId: string) {
     const row = await this.prisma.task.findUniqueOrThrow({
       where: { id: taskId },
       select: TASK_SELECT,
     });
-    return formatTask(row, access.role);
+    return formatTask(row, access.role, userId);
   }
 
   /**
@@ -216,7 +233,12 @@ export class TaskService {
       );
       if (input.milestoneId !== undefined) {
         const milestones = await lockMilestones(tx, [input.milestoneId]);
-        assertMilestone(milestones, workspaceId, input.teamId, input.milestoneId);
+        assertMilestone(
+          milestones,
+          workspaceId,
+          input.teamId,
+          input.milestoneId,
+        );
         assertMilestoneOpen(milestones, [input.milestoneId]);
       }
       const roleIds = input.requiredRoleIds ?? [];
@@ -259,7 +281,7 @@ export class TaskService {
         after: auditSnapshot(task),
         at: now,
       });
-      return formatTask(task, 'MANAGER');
+      return formatTask(task, 'MANAGER', actorUserId);
     });
   }
 
@@ -327,7 +349,8 @@ export class TaskService {
           fields: { reason: [message] },
         });
       }
-      if (changed.length === 0) return formatTask(current, access.role);
+      if (changed.length === 0)
+        return formatTask(current, access.role, actorUserId);
 
       const now = this.clock.now();
       const has = (field: PatchableField) => changed.includes(field);
@@ -387,13 +410,13 @@ export class TaskService {
         reason: input.reason ?? null,
         at: now,
       });
-      return formatTask(updated, access.role);
+      return formatTask(updated, access.role, actorUserId);
     });
   }
 
   /**
-   * Chưa có assignment (WP-024A/B) nên chưa có chỗ Accepted hay Direct Pending nào để chặn giảm;
-   * guard đó thêm cùng module assignment.
+   * C34-06.5: không giảm dưới occupiedSlots (R Accepted + Direct Pending). Task đã khóa FOR UPDATE và mọi thao tác
+   * assignment cũng khóa task trước, nên số đếm không đổi tới lúc ghi.
    */
   updateRequiredPeople(
     taskId: string,
@@ -412,7 +435,16 @@ export class TaskService {
         select: TASK_SELECT,
       });
       if (current.requiredPeople === input.requiredPeople) {
-        return formatTask(current, access.role);
+        return formatTask(current, access.role, actorUserId);
+      }
+      const occupiedSlots = countOccupied(current.assignments);
+      if (input.requiredPeople < occupiedSlots) {
+        throw new ApiException(
+          'CAPACITY_EXCEEDED',
+          409,
+          'requiredPeople không được nhỏ hơn số chỗ đang giữ (R Accepted và Direct Pending).',
+          { occupiedSlots, requiredPeople: input.requiredPeople },
+        );
       }
       const now = this.clock.now();
       const updated = await tx.task.update({
@@ -439,7 +471,7 @@ export class TaskService {
         },
         at: now,
       });
-      return formatTask(updated, access.role);
+      return formatTask(updated, access.role, actorUserId);
     });
   }
 }
@@ -671,12 +703,41 @@ function auditSnapshot(row: TaskRow): Record<string, unknown> {
 
 /**
  * Task theo schema Task của contract. Phần thuộc module chưa triển khai trả đúng hiện trạng, không bịa:
- * chưa có assignment nên không có R, chỗ giữ hay request; chưa có dependency, blocker, RACI contact hay risk snapshot.
+ * chưa có request Open Work, dependency, blocker, RACI contact hay risk snapshot.
  * availableActions chỉ gồm action đã có endpoint.
  */
-export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
+export function formatTask(
+  row: TaskRow,
+  viewerRole: 'MANAGER' | 'MEMBER',
+  viewerUserId: string,
+) {
   const isManager = viewerRole === 'MANAGER';
   const estimate = toNumber(row.effortEstimateHours);
+  const responsible = row.assignments.filter((a) => a.status === 'ACCEPTED');
+  const occupiedSlots = countOccupied(row.assignments);
+  const allocated = responsible.reduce(
+    (sum, a) => sum + (toNumber(a.effortEstimateHours) ?? 0),
+    0,
+  );
+  const assignable = ['TO_DO', 'IN_PROGRESS', 'BLOCKED'].includes(row.status);
+  const availableActions: string[] = [];
+  if (isManager && row.status !== 'DONE') {
+    availableActions.push('EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE');
+  }
+  if (isManager && assignable && occupiedSlots < row.requiredPeople) {
+    availableActions.push('CREATE_DIRECT_ASSIGNMENT');
+  }
+  if (isManager && assignable && row.assignments.length > 0) {
+    availableActions.push('END_ASSIGNMENT', 'UPDATE_TASK_ROLE');
+  }
+  if (
+    assignable &&
+    row.assignments.some(
+      (a) => a.userId === viewerUserId && a.status === 'PENDING_ACCEPTANCE',
+    )
+  ) {
+    availableActions.push('RESPOND_TO_ASSIGNMENT');
+  }
   const openWorkState = row.openWorkClosedAt
     ? 'CLOSED'
     : row.openWorkOpenedAt
@@ -695,8 +756,16 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
       userId: row.accountableUserId,
       displayName: row.accountableMembership.user.displayName,
     },
-    responsibleUserIds: [] as string[],
-    responsibleUsers: [] as unknown[],
+    responsibleUserIds: responsible.map((a) => a.userId),
+    responsibleUsers: responsible.map((a) => ({
+      assignmentId: a.id,
+      userId: a.userId,
+      displayName: a.user.displayName,
+      taskRoleName: a.taskRole?.name ?? null,
+      confirmedAt: a.confirmedAt?.toISOString() ?? null,
+      effortEstimateHours: toNumber(a.effortEstimateHours),
+      remainingEffortHours: toNumber(a.remainingEffortHours),
+    })),
     consultantUserIds: [] as string[],
     informedUserIds: [] as string[],
     requiredRoleIds: row.roleRequirements.map((item) => item.roleId),
@@ -708,8 +777,8 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
     openWork: {
       state: openWorkState,
       closedReason: row.openWorkClosedReason,
-      acceptedCount: 0,
-      occupiedSlots: 0,
+      acceptedCount: responsible.length,
+      occupiedSlots,
       requiredPeople: row.requiredPeople,
       pendingRequestCount: isManager ? 0 : null,
     },
@@ -718,9 +787,10 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
     deadlineType: row.deadlineType,
     effortEstimateHours: estimate,
     effortActualHours: toNumber(row.effortActualHours),
-    unallocatedEffortHours: estimate,
+    unallocatedEffortHours:
+      estimate === null ? null : Math.max(0, estimate - allocated),
     requiredPeople: row.requiredPeople,
-    occupiedSlots: 0,
+    occupiedSlots,
     progress: row.progress,
     resultText: row.resultText,
     resultUrl: row.resultUrl,
@@ -728,10 +798,7 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
     openBlockerSince: null,
     affectedTaskCount: 0,
     risk: null,
-    availableActions:
-      isManager && row.status !== 'DONE'
-        ? ['EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE']
-        : [],
+    availableActions,
     myRequestStatus: null,
     version: row.version,
     startedAt: row.startedAt?.toISOString() ?? null,

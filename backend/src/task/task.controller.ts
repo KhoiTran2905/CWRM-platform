@@ -70,9 +70,10 @@ export class TaskController {
   @ApiOkResponse({ description: 'Task theo contract' })
   get(
     @CurrentWorkspace() access: WorkspaceAccess,
+    @CurrentUser() account: AuthenticatedAccount,
     @Param('taskId') taskId: string,
   ) {
-    return this.tasks.get(taskId, access);
+    return this.tasks.get(taskId, access, account.id);
   }
 
   @Patch(':taskId')
