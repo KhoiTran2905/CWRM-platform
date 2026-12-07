@@ -12,6 +12,7 @@ import {
   requireWorkspace,
 } from "@/lib/auth/server";
 import { listTasksServer } from "@/lib/task/server";
+import { openWorkQuery, openWorkHref } from "@/lib/assignment/open-work-query";
 import type { Task, TaskPage } from "@/lib/task/contract";
 import {
   toAssignmentErrorInfo,
@@ -31,8 +32,7 @@ export default async function OpenWorkPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const rawPage = typeof params.page === "string" ? Number(params.page) : 1;
-  const currentPage = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const { page: currentPage, state } = openWorkQuery(params);
   let totalTasks = 0;
   const [workspace, account] = await Promise.all([
     requireWorkspace(),
@@ -50,6 +50,7 @@ export default async function OpenWorkPage({ searchParams }: {
     const page: TaskPage = await listTasksServer({
       workspaceId: workspace.id,
       assignmentMode: "OPEN_WORK",
+      ...(state ? { openWorkState: state } : {}),
       page: currentPage,
       pageSize: 20,
     });
@@ -61,7 +62,7 @@ export default async function OpenWorkPage({ searchParams }: {
   }
 
   if (!taskError && currentPage > Math.max(1, Math.ceil(totalTasks / 20))) {
-    redirect("/open-work?page=" + Math.max(1, Math.ceil(totalTasks / 20)));
+    redirect(openWorkHref(Math.max(1, Math.ceil(totalTasks / 20)), state));
   }
 
   let myRequests: OpenWorkRequest[] = [];
@@ -127,10 +128,16 @@ export default async function OpenWorkPage({ searchParams }: {
               </span>
             </div>
           ) : null}
+          <form action="/open-work" method="get" className="button-row" style={{ marginBottom: 16 }}>
+            <label className="field">Trạng thái nhận việc<select name="state" defaultValue={state ?? ""}>
+              <option value="">Tất cả trạng thái</option><option value="NOT_OPENED">Chưa mở đăng ký</option>
+              <option value="OPEN">Đang mở đăng ký</option><option value="TEMPORARILY_FULL">Tạm đầy chỗ</option><option value="CLOSED">Đã đóng</option>
+            </select></label><button className="button button-secondary" type="submit">Áp dụng</button>
+          </form>
           <nav aria-label="Phân trang việc mở" className="button-row" style={{ marginBottom: 16 }}>
             <span>Trang {currentPage}/{Math.max(1, Math.ceil(totalTasks / 20))} · {totalTasks} công việc trong phạm vi được xem</span>
-            {currentPage > 1 ? <Link className="button button-secondary" href={`/open-work?page=${currentPage - 1}`}>Trang trước</Link> : null}
-            {currentPage * 20 < totalTasks ? <Link className="button button-secondary" href={`/open-work?page=${currentPage + 1}`}>Trang sau</Link> : null}
+            {currentPage > 1 ? <Link className="button button-secondary" href={openWorkHref(currentPage - 1, state)}>Trang trước</Link> : null}
+            {currentPage * 20 < totalTasks ? <Link className="button button-secondary" href={openWorkHref(currentPage + 1, state)}>Trang sau</Link> : null}
           </nav>
           <OpenWorkBoard
             tasks={tasks}

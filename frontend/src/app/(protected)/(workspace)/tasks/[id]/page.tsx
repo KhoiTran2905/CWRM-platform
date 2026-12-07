@@ -6,6 +6,7 @@ import {
   backendRequest,
   isWorkspaceManager,
   requireWorkspace,
+  requireAccount,
 } from "@/lib/auth/server";
 import { getTaskServer as getTask } from "@/lib/task/server";
 import {
@@ -21,6 +22,7 @@ import {
   type OpenWorkRequest,
 } from "@/lib/assignment";
 import { DirectAssignmentPanel } from "@/components/assignment/direct-assignment-panel";
+import { WithdrawalPanel } from "@/components/assignment/withdrawal-panel";
 import type { Task as AssignmentTask } from "@/components/task/types";
 import { TaskOpenWorkPanel } from "@/components/open-work/task-open-work-panel";
 import type { Task as ContractTask } from "@/lib/task/contract";
@@ -106,6 +108,7 @@ export default async function TaskDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const workspace = await requireWorkspace();
+  const account = await requireAccount();
   const { id } = await params;
 
   let task: Task | null = null;
@@ -289,6 +292,10 @@ export default async function TaskDetailPage({
           ) : null}
         </div>
 
+
+        <WithdrawalPanel key={task.id} task={task} workspaceId={workspace.id} currentUserId={account.id}
+          isManager={canManageAssignments} members={teamMembers} roles={options.roles}
+          dataReady={!assignmentsError && !teamMembersError && !options.rolesFailed && !options.rolesTruncated} />
 
         {/* Two-column layout */}
         <div className="two-column-layout">

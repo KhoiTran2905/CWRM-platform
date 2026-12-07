@@ -1,0 +1,153 @@
+
+> frontend@0.1.0 test
+> node --experimental-transform-types --import ./scripts/register-ts.mjs --test src/lib/task/task.test.ts src/components/task/task-form-state.test.ts src/components/task/task-action-payload.test.ts src/components/task/workspace-options.test.ts src/lib/team/server.test.ts src/lib/assignment/assignment.test.ts src/lib/assignment/pagination.test.ts src/lib/assignment/withdrawal.test.ts
+
+(node:49156) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ C34-08 Create: description 10.000 emoji được nhận, 10.001 bị từ chối (61.989ms)
+✔ C34-08 Create & Patch: giữ nguyên khoảng trắng đầu/cuối, xuống dòng và chuỗi chỉ khoảng trắng (2.0352ms)
+✔ C34-08 Create: ô description trống hoặc omitted vẫn bỏ qua trường description (0.5388ms)
+✔ C34-08 Patch: xóa hết description gửi null, omitted giữ undefined, sửa trường khác không đổi description (0.4498ms)
+✔ C34-08 Patch: description 10.000 được nhận, 10.001 bị từ chối (0.5637ms)
+✔ C34-08 Reason: trim trước khi kiểm độ dài và gửi; 2.000 emoji hợp lệ, 2.001 bị từ chối (0.787ms)
+✔ C34-08 Reason: reason chỉ có khoảng trắng không được gửi lên payload (0.3274ms)
+✔ C34-08 multipart: Create/Patch nhận đúng 10.000 ký tự có LF, không bị CRLF đẩy quá biên (14.1125ms)
+✔ C34-08 multipart: description có LF vượt 10.000 bị từ chối cả Create/Patch (7.1134ms)
+✔ C34-08 multipart: reason 2.000 sau trim có LF được nhận, 2.001 bị từ chối (3.2344ms)
+✔ C34-08 multipart: sửa priority giữ nguyên description LF/CRLF cũ, khoảng trắng và ký tự JSON (11.8118ms)
+✔ C34-08 multipart: description trống vẫn optional khi Create và null khi Patch (3.0381ms)
+✔ C34-08 multipart: envelope sai kiểu hoặc JSON hỏng báo lỗi đúng trường (6.7163ms)
+(node:49156) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:49156) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/admin/.codex/worktrees/sprint4-ui-preparation/CWRM-platform/frontend/src/components/task/task-action-payload.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\package.json.
+(node:44404) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ FE36-05: mở lại form sau save (không F5) phải khởi tạo từ snapshot mới nhất (3.0002ms)
+✔ FE36-05: nhiều lượt edit liên tiếp không F5 — trường không chỉnh không bị ghi đè cũ (0.4415ms)
+✔ FE36-05: cùng version thì key ổn định để không xóa bản nhập đang dở (0.2984ms)
+✔ FE36-05: effort null/undefined được biểu diễn là chuỗi rỗng, không phải 'null' (0.1975ms)
+✔ FE36-05: chế độ tạo mới dùng giá trị mặc định và fallback team/accountable (0.445ms)
+✔ FE36-01: bảo toàn role/skill đã lưu khi danh mục lỗi tải hoặc thiếu mục (0.4957ms)
+✔ CWRM-36: hiển thị và chuyển đổi hạn theo Asia/Ho_Chi_Minh qua ranh giới ngày/tháng/năm (0.7942ms)
+(node:44404) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[workspace-options] Failed to load workspace teams: Error: Simulated page 2 failure
+    at requestFn (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.test.ts:31:13)
+    at fetchAllCatalogPages (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.ts:35:25)
+    at async Promise.all (index 0)
+    at async loadWorkspaceFormOptions (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.ts:129:52)
+    at async TestContext.<anonymous> (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.test.ts:36:18)
+    at async Test.run (node:internal/test_runner/test:1125:7)
+    at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+[workspace-options] Failed to load members for team team-broken: Error: Simulated page 2 member failure
+    at requestFn (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.test.ts:69:13)
+    at fetchAllCatalogPages (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.ts:35:25)
+    at async <anonymous> (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.ts:161:29)
+    at async Promise.all (index 0)
+    at async loadWorkspaceFormOptions (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.ts:159:3)
+    at async TestContext.<anonymous> (C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\src\components\task\workspace-options.test.ts:87:18)
+    at async Test.run (node:internal/test_runner/test:1125:7)
+    at async Test.processPendingSubtests (node:internal/test_runner/test:787:7)
+(node:2964) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ page 2 error on teams catalog marks teamsFailed=true and omits partial page-1 teams (4.8458ms)
+✔ page 2 error on team members marks team as failed and discards partial page-1 managers (1.7338ms)
+✔ hitting maxPages on teams sets teamsTruncated=true and omits partial teams list (1.1459ms)
+✔ hitting maxPages on team members adds team.id to failedTeamIds and omits partial accountableUsers (2.1702ms)
+(node:2964) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2964) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/admin/.codex/worktrees/sprint4-ui-preparation/CWRM-platform/frontend/src/components/task/workspace-options.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\package.json.
+(node:40696) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ contract: hằng số trạng thái phân công và Open Work khớp backend (2.9035ms)
+✔ validation: isUuid chỉ chấp nhận UUID chữ thường (0.4041ms)
+✔ validation: createDirect kiểm expectedVersion, userIds và taskRoleId (1.2558ms)
+✔ validation: respond oneOf - ACCEPTED cấm reason, DECLINED reason tùy chọn (0.6797ms)
+✔ validation: manager-end và task-role yêu cầu reason 1..10000 sau trim (0.8888ms)
+✔ validation: Open Work version/apply/approve/reject (0.6439ms)
+✔ validation: parseAssignmentListQuery phân trang, status, active, workspaceId (1.4423ms)
+✔ validation: parseOpenWorkRequestListQuery theo từng biến thể (1.168ms)
+✔ validation: các hàm serialize query tạo đúng tham số (0.6927ms)
+✔ errors: ánh xạ lỗi assignment/Open Work sang tiếng Việt tự nhiên (4.6088ms)
+✔ errors: VALIDATION_ERROR giữ fields và nêu invalidUserIds (0.7126ms)
+✔ client: tất cả thao tác gọi đúng đường dẫn, method và payload (42.5481ms)
+(node:40696) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:40696) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/admin/.codex/worktrees/sprint4-ui-preparation/CWRM-platform/frontend/src/lib/assignment/assignment.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\package.json.
+(node:45380) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ pagination: loads the pending decision on page two instead of silently stopping at 100 (2.5875ms)
+✔ pagination: metadata missing, wrong page/size, short page and non-list response fail closed (0.9908ms)
+✔ pagination: second page error never returns partial success (0.5977ms)
+✔ pagination: changing totals, overlapping pages and safety limit are rejected (0.8701ms)
+✔ pagination: empty valid page remains empty and keeps total zero (0.2949ms)
+(node:45380) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:45380) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/admin/.codex/worktrees/sprint4-ui-preparation/CWRM-platform/frontend/src/lib/assignment/pagination.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\package.json.
+(node:13856) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ withdrawal: request trims reason, keeps assignment version (3.1683ms)
+✔ withdrawal: missing/blank reasons, unknown keys and invalid versions fail (0.6174ms)
+✔ withdrawal: cancel uses request version only; approval reason optional, rejection required (0.3132ms)
+✔ replacement: omission inherits role, null clears role; explicit role and user must be UUID (0.6462ms)
+✔ withdrawal: Unicode reasons enforce 10000 code points after trim (0.9211ms)
+✔ Open Work: only supported states reach server; pager preserves state (0.4068ms)
+✔ withdrawal: incomplete response cannot invent request version or pending state (0.4584ms)
+(node:13856) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13856) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/admin/.codex/worktrees/sprint4-ui-preparation/CWRM-platform/frontend/src/lib/assignment/withdrawal.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\package.json.
+(node:50260) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ contract: hằng số miền giá trị theo đúng OpenAPI 0.3.3-draft (1.8414ms)
+✔ errors: TaskApiError đóng gói đầy đủ code, message và details (0.4002ms)
+✔ errors: readTaskResponse phân tích lỗi và thành công (3.7553ms)
+✔ validation: isUuid kiểm tra chính xác định dạng UUID (0.2663ms)
+✔ validation: isRfc3339DateTime kiểm tra ISO-8601 có cả giờ và múi giờ (0.3389ms)
+✔ validation: parseTaskListQuery hợp lệ và fallback workspaceCookie (0.7164ms)
+✔ validation: parseTaskListQuery từ chối tham số lạ, trùng hoặc giá trị sai (0.3261ms)
+✔ validation: taskListQueryToSearchParams chuyển đổi hai chiều nhất quán (0.3284ms)
+✔ validation: validateTaskCreateInput kiểm tra đầy đủ các trường và ràng buộc (0.9565ms)
+✔ validation: validateTaskUpdateInput chặn status/accountableUserId/openWork và kiểm expectedVersion (0.6276ms)
+✔ validation: validateRequiredPeopleInput kiểm tra số người và expectedVersion (0.3109ms)
+✔ route-helpers: taskJson, validationFailure và taskFailureResponse (4.1502ms)
+✔ route-helpers: readJsonObject phân tích JSON an toàn (2.1153ms)
+✔ client: các hàm gọi proxy Next.js đúng đường dẫn, method và payload (2.2181ms)
+✔ backend: taskBackendRequest xử lý baseUrl, kết nối và lỗi contract từ backend (1.9993ms)
+✔ 422 FILTER_NOT_AVAILABLE: phân tích lỗi và chuyển tên bộ lọc sang tiếng Việt (0.4497ms)
+✔ permissions: quyền tạo/sửa Task không mặc định cho phép khi thiếu dữ liệu (0.2113ms)
+(node:50260) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:50260) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/admin/.codex/worktrees/sprint4-ui-preparation/CWRM-platform/frontend/src/lib/task/task.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\package.json.
+(node:13208) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ normalizeMySkillsResponse: chấp nhận MySkillSet hợp lệ kể cả tập kỹ năng rỗng (1.5016ms)
+✔ normalizeMySkillsResponse: từ chối response thiếu version, thiếu skillIds hoặc dùng labelIds cũ (0.7632ms)
+✔ collectAllPages: tải đủ nhiều trang khi vượt quá 100 mục (0.5468ms)
+✔ collectAllPages: báo INVALID_API_RESPONSE khi total/trang bất thường hoặc vượt giới hạn trang (0.4212ms)
+✔ collectAllPages: báo INVALID_API_RESPONSE khi thiếu page/pageSize/total, page không khớp, total đổi hoặc items vượt pageSize (0.6372ms)
+✔ withPageQuery: nối query phân trang đúng khi path đã có hoặc chưa có query (0.137ms)
+(node:13208) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13208) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/admin/.codex/worktrees/sprint4-ui-preparation/CWRM-platform/frontend/src/lib/team/server.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\admin\.codex\worktrees\sprint4-ui-preparation\CWRM-platform\frontend\package.json.
+ℹ tests 71
+ℹ suites 0
+ℹ pass 71
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 851.8941
