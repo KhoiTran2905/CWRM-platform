@@ -18,7 +18,7 @@ import type {
 
 type Db = Prisma.TransactionClient;
 
-const ASSIGNMENT_SELECT = {
+export const ASSIGNMENT_SELECT = {
   id: true,
   taskId: true,
   userId: true,
@@ -43,15 +43,16 @@ const ASSIGNMENT_SELECT = {
   taskRole: { select: { name: true } },
 } as const;
 
-type AssignmentRow = Prisma.AssignmentGetPayload<{
+export type AssignmentRow = Prisma.AssignmentGetPayload<{
   select: typeof ASSIGNMENT_SELECT;
 }>;
 
-interface LockedTask {
+export interface LockedTask {
   id: string;
   team_id: string;
   workspace_id: string;
   status: string;
+  assignment_mode: string;
   required_people: number;
   open_work_opened_at: Date | null;
   open_work_closed_at: Date | null;
@@ -420,9 +421,10 @@ export class AssignmentService {
   }
 }
 
-async function lockTask(tx: Db, taskId: string): Promise<LockedTask> {
+export async function lockTask(tx: Db, taskId: string): Promise<LockedTask> {
   const [row] = await tx.$queryRaw<LockedTask[]>`
-    SELECT t.id, t.team_id, tm.workspace_id, t.status::text AS status, t.required_people,
+    SELECT t.id, t.team_id, tm.workspace_id, t.status::text AS status,
+      t.assignment_mode::text AS assignment_mode, t.required_people,
       t.open_work_opened_at, t.open_work_closed_at, t.version
     FROM tasks t JOIN teams tm ON tm.id = t.team_id
     WHERE t.id = ${taskId}::uuid FOR UPDATE OF t`;
@@ -451,7 +453,7 @@ async function lockAssignment(tx: Db, assignmentId: string) {
   return { task, assignment };
 }
 
-async function activeAssignments(tx: Db, taskId: string) {
+export async function activeAssignments(tx: Db, taskId: string) {
   return tx.$queryRaw<
     Array<{ id: string; user_id: string; status: string; source: string }>
   >`
@@ -470,20 +472,50 @@ export function countOccupied(
   ).length;
 }
 
-/** Đủ R Accepted thì Open Work đang mở đóng chính thức FILLED. Reject request Pending thêm ở WP-025. */
-async function closeOpenWorkIfFilled(tx: Db, task: LockedTask, now: Date) {
+/** Đủ R Accepted thì Open Work đang mở đóng chính thức FILLED và reject mọi request Pending cùng transaction. */
+export async function closeOpenWorkIfFilled(
+  tx: Db,
+  task: LockedTask,
+  now: Date,
+) {
   if (!task.open_work_opened_at || task.open_work_closed_at) return;
   const accepted = (await activeAssignments(tx, task.id)).filter(
     (row) => row.status === 'ACCEPTED',
   ).length;
   if (accepted < task.required_people) return;
-  await tx.task.update({
-    where: { id: task.id },
-    data: { openWorkClosedAt: now, openWorkClosedReason: 'FILLED' },
-  });
+  await closeOpenWork(tx, task.id, 'FILLED', null, now);
 }
 
-async function bumpTask(tx: Db, taskId: string, now: Date) {
+/**
+ * Đóng chính thức Open Work và reject request Pending với cùng mã lý do (FILLED do hệ thống, MANAGER_CLOSED do Manager).
+ * Trả số request bị reject.
+ */
+export async function closeOpenWork(
+  tx: Db,
+  taskId: string,
+  reason: 'FILLED' | 'MANAGER_CLOSED',
+  actorUserId: string | null,
+  now: Date,
+): Promise<number> {
+  await tx.task.update({
+    where: { id: taskId },
+    data: { openWorkClosedAt: now, openWorkClosedReason: reason },
+  });
+  const rejected = await tx.openWorkRequest.updateMany({
+    where: { taskId, status: 'PENDING' },
+    data: {
+      status: 'REJECTED',
+      decisionReasonCode: reason,
+      decisionReason:
+        reason === 'FILLED' ? 'Đã đủ người' : 'Manager đóng đăng ký',
+      decidedByUserId: actorUserId,
+      decidedAt: now,
+    },
+  });
+  return rejected.count;
+}
+
+export async function bumpTask(tx: Db, taskId: string, now: Date) {
   await tx.task.update({
     where: { id: taskId },
     data: { version: { increment: 1 }, updatedAt: now },
@@ -491,7 +523,7 @@ async function bumpTask(tx: Db, taskId: string, now: Date) {
 }
 
 /** Thêm/đổi/kết thúc assignment chỉ khi task TO_DO/IN_PROGRESS/BLOCKED. */
-function assertAssignable(status: string): void {
+export function assertAssignable(status: string): void {
   if (status === 'REVIEW') {
     throw new ApiException(
       'ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW',
@@ -533,7 +565,11 @@ function assertPending(assignment: LockedAssignment): void {
   }
 }
 
-async function assertTaskRole(tx: Db, workspaceId: string, roleId: string) {
+export async function assertTaskRole(
+  tx: Db,
+  workspaceId: string,
+  roleId: string,
+) {
   const role = await tx.role.findFirst({
     where: { id: roleId, workspaceId },
     select: { id: true },
@@ -550,7 +586,7 @@ async function assertTaskRole(tx: Db, workspaceId: string, roleId: string) {
  * Người nhận phải là thành viên ACTIVE của team và của workspace. Khóa FOR SHARE để request gỡ khỏi team
  * (khóa FOR UPDATE ở TeamService/MemberService) chờ transaction này. selfCheck: người gọi tự kiểm mình, trả 403.
  */
-async function assertActiveTeamMembers(
+export async function assertActiveTeamMembers(
   tx: Db,
   teamId: string,
   userIds: string[],
@@ -574,7 +610,7 @@ async function assertActiveTeamMembers(
   });
 }
 
-function forbidden(): ApiException {
+export function forbidden(): ApiException {
   return new ApiException(
     'FORBIDDEN',
     403,
@@ -590,7 +626,7 @@ function assignmentNotFound(): ApiException {
   );
 }
 
-function toNumber(value: Prisma.Decimal | null): number | null {
+export function toNumber(value: Prisma.Decimal | null): number | null {
   return value === null ? null : Number(value);
 }
 

@@ -22,6 +22,7 @@ const SCOPE_PARAM: Record<WorkspaceScope, string> = {
   task: 'taskId',
   milestone: 'milestoneId',
   assignment: 'assignmentId',
+  openWorkRequest: 'requestId',
 };
 
 const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
@@ -33,6 +34,7 @@ const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
   task: 'Không tìm thấy task được yêu cầu.',
   milestone: 'Không tìm thấy milestone được yêu cầu.',
   assignment: 'Không tìm thấy assignment được yêu cầu.',
+  openWorkRequest: 'Không tìm thấy request Open Work được yêu cầu.',
 };
 
 /** Workspace chứa tài nguyên, và team chứa tài nguyên nếu tài nguyên thuộc một team (team, task, milestone). */
@@ -176,6 +178,18 @@ export class WorkspacePermissionGuard implements CanActivate {
           ? {
               workspaceId: assignment.task.team.workspaceId,
               teamId: assignment.task.teamId,
+            }
+          : undefined;
+      }
+      case 'openWorkRequest': {
+        const request = await this.prisma.openWorkRequest.findUnique({
+          where: { id },
+          select: { task: { select: { teamId: true, team: { select } } } },
+        });
+        return request
+          ? {
+              workspaceId: request.task.team.workspaceId,
+              teamId: request.task.teamId,
             }
           : undefined;
       }
