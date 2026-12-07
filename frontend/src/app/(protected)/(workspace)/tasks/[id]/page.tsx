@@ -39,19 +39,22 @@ function statusBadgeClass(status: TaskStatus): string {
 function statusBadgeLabel(status: TaskStatus): string {
   switch (status) {
     case "TO_DO":
-      return "Chờ thực hiện (To Do)";
+      return "Chờ thực hiện";
     case "IN_PROGRESS":
-      return "Đang làm (In Progress)";
+      return "Đang thực hiện";
     case "BLOCKED":
-      return "Bị nghẽn (Blocked)";
+      return "Đang gặp trở ngại";
     case "REVIEW":
-      return "Nghiệm thu (Review)";
+      return "Chờ nghiệm thu";
     case "DONE":
-      return "Hoàn thành (Done)";
+      return "Hoàn thành";
     default:
       return status;
   }
 }
+
+// This authenticated page waits for fresh API data before navigation completes.
+export const instant = false;
 
 export default async function TaskDetailPage({
   params,
@@ -201,6 +204,10 @@ export default async function TaskDetailPage({
                   <strong>{task.teamName}</strong>
                 </div>
                 <div>
+                  <span>Milestone</span>
+                  <strong>{task.milestoneName ?? "Chưa gắn milestone"}</strong>
+                </div>
+                <div>
                   <span>Hạn hoàn thành (GMT+7)</span>
                   <strong>{formatDateTimeVn(task.deadlineAt)}</strong>
                 </div>
@@ -247,18 +254,13 @@ export default async function TaskDetailPage({
             </section>
 
             {/* Dependencies */}
-            <section className="panel" aria-labelledby="dep-heading">
-              <div className="section-header">
-                <div>
-                  <p className="eyebrow">QUAN HỆ TIẾN ĐỘ</p>
-                  <h2 id="dep-heading">Chuỗi phụ thuộc (Finish-to-Start)</h2>
-                </div>
-              </div>
+            <details className="panel task-secondary-details">
+              <summary>Quan hệ công việc</summary>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)" }}>
-                    Công việc tiền nhiệm (Predecessors)
+                    Cần hoàn thành trước
                   </span>
                   {task.predecessors && task.predecessors.length > 0 ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
@@ -308,7 +310,7 @@ export default async function TaskDetailPage({
 
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)" }}>
-                    Công việc kế nhiệm (Successors)
+                    Công việc tiếp theo
                   </span>
                   {task.successors && task.successors.length > 0 ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
@@ -347,7 +349,7 @@ export default async function TaskDetailPage({
                   )}
                 </div>
               </div>
-            </section>
+            </details>
           </div>
 
           {/* Right Column: People & Skills */}
@@ -387,7 +389,7 @@ export default async function TaskDetailPage({
                     >
                       A
                     </span>
-                    <strong style={{ fontSize: 13 }}>Người phê duyệt (Accountable)</strong>
+                    <strong style={{ fontSize: 13 }}>Người phê duyệt (A)</strong>
                   </div>
                   <p style={{ margin: "0 0 2px", fontSize: 13, fontWeight: 700, color: "var(--heading)" }}>
                     {task.accountableUser?.displayName ?? "Chưa chỉ định"}
@@ -422,7 +424,7 @@ export default async function TaskDetailPage({
                     >
                       R
                     </span>
-                    <strong style={{ fontSize: 13 }}>Người thực hiện (Responsible)</strong>
+                    <strong style={{ fontSize: 13 }}>Người thực hiện (R)</strong>
                   </div>
 
                   {responsibleList.length > 0 ? (
@@ -494,18 +496,13 @@ export default async function TaskDetailPage({
             </section>
 
             {/* Role & Skill requirements */}
-            <section className="panel" aria-labelledby="skills-heading">
-              <div className="section-header">
-                <div>
-                  <p className="eyebrow">YÊU CẦU CHUYÊN MÔN</p>
-                  <h2 id="skills-heading">Vai trò & Kỹ năng yêu cầu</h2>
-                </div>
-              </div>
+            <details className="panel task-secondary-details">
+              <summary>Vai trò và kỹ năng yêu cầu</summary>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
-                    Vai trò chuyên môn (Roles)
+                    Vai trò chuyên môn
                   </span>
                   {task.requiredRoleIds && task.requiredRoleIds.length > 0 ? (
                     <div className="task-pill-list">
@@ -526,7 +523,7 @@ export default async function TaskDetailPage({
 
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
-                    Kỹ năng yêu cầu (Skills)
+                    Kỹ năng yêu cầu
                   </span>
                   {task.requiredSkillIds && task.requiredSkillIds.length > 0 ? (
                     <div className="task-pill-list">
@@ -543,7 +540,7 @@ export default async function TaskDetailPage({
                   )}
                 </div>
               </div>
-            </section>
+            </details>
           </div>
         </div>
       </div>

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { TaskFormOptions } from "@/lib/task/types";
+import type { MilestoneOption, TaskFormOptions } from "@/lib/task/types";
 import {
   formatDateTimeVn,
   toDateTimeLocalVn,
   toIsoFromDateTimeLocal,
 } from "./task-format";
 import {
+  buildMilestoneSelectOptions,
   createTaskFormInitialValues,
+  milestoneIdAfterTeamChange,
   taskFormSyncKey,
   unlistedSelectedIds,
   type TaskFormSource,
@@ -180,6 +182,100 @@ test("FE36-01: bảo toàn role/skill đã lưu khi danh mục lỗi tải hoặ
     unlistedSelectedIds(initial.skillIds, [{ id: "skill-1" }]),
     ["skill-hidden"],
   );
+});
+
+const milestoneCatalog: MilestoneOption[] = [
+  {
+    id: "milestone-a1",
+    teamId: "team-a",
+    name: "Mốc A1",
+    status: "OPEN",
+    deadlineAt: "2026-12-01T00:00:00.000Z",
+  },
+  {
+    id: "milestone-a2",
+    teamId: "team-a",
+    name: "Mốc A2",
+    status: "COMPLETED",
+    deadlineAt: "2026-12-02T00:00:00.000Z",
+  },
+  {
+    id: "milestone-b1",
+    teamId: "team-b",
+    name: "Mốc B1",
+    status: "READY",
+    deadlineAt: "2026-12-03T00:00:00.000Z",
+  },
+];
+
+test("CWRM-45: createTaskFormInitialValues mang milestoneId rỗng và milestoneName null khi chưa gắn", () => {
+  const created = createTaskFormInitialValues(undefined, emptyOptions);
+  assert.equal(created.milestoneId, "");
+  assert.equal(created.milestoneName, null);
+});
+
+test("CWRM-45: createTaskFormInitialValues giữ nguyên milestoneId và milestoneName của task", () => {
+  const initial = createTaskFormInitialValues(
+    { ...baseTask, milestoneId: "milestone-a1", milestoneName: "Mốc A1" },
+    emptyOptions,
+  );
+  assert.equal(initial.milestoneId, "milestone-a1");
+  assert.equal(initial.milestoneName, "Mốc A1");
+
+  const cleared = createTaskFormInitialValues(
+    { ...baseTask, milestoneId: null, milestoneName: null },
+    emptyOptions,
+  );
+  assert.equal(cleared.milestoneId, "");
+  assert.equal(cleared.milestoneName, null);
+});
+
+test("CWRM-45: đổi team khi tạo mới luôn reset milestone, giữ nguyên khi cùng team", () => {
+  assert.equal(milestoneIdAfterTeamChange("team-a", "team-b", "milestone-a1"), "");
+  assert.equal(
+    milestoneIdAfterTeamChange("team-a", "team-a", "milestone-a1"),
+    "milestone-a1",
+  );
+});
+
+test("CWRM-45: option milestone chỉ lấy đúng team đang chọn", () => {
+  const options = buildMilestoneSelectOptions({
+    milestones: milestoneCatalog,
+    teamId: "team-a",
+    currentMilestoneId: "",
+    currentMilestoneName: null,
+  });
+  assert.deepEqual(
+    options.map((option) => option.value),
+    ["milestone-a1", "milestone-a2"],
+  );
+  assert.equal(options[1].disabled, true);
+  assert.equal(options[1].completed, true);
+});
+
+test("CWRM-45: milestone hiện tại ngoài danh mục vẫn được giữ và ưu tiên hiển thị tên", () => {
+  const options = buildMilestoneSelectOptions({
+    milestones: [],
+    teamId: "team-a",
+    currentMilestoneId: "milestone-hidden",
+    currentMilestoneName: "Mốc đã lưu",
+  });
+  assert.equal(options.length, 1);
+  assert.equal(options[0].value, "milestone-hidden");
+  assert.equal(options[0].label, "Mốc đã lưu");
+  assert.equal(options[0].current, true);
+});
+
+test("CWRM-45: milestone COMPLETED trong danh mục được đánh dấu để chặn chọn", () => {
+  const options = buildMilestoneSelectOptions({
+    milestones: milestoneCatalog,
+    teamId: "team-a",
+    currentMilestoneId: "milestone-a1",
+    currentMilestoneName: "Mốc A1",
+  });
+  const completed = options.find((option) => option.value === "milestone-a2");
+  assert.equal(completed?.completed, true);
+  assert.equal(completed?.disabled, true);
 });
 
 test("CWRM-36: hiển thị và chuyển đổi hạn theo Asia/Ho_Chi_Minh qua ranh giới ngày/tháng/năm", () => {
