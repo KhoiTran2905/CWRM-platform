@@ -1,5 +1,11 @@
 import { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types.js';
+import {
+  lockLeavingTasks,
+  releaseLeavingAssignments,
+  withLeaveRetry,
+} from '../src/assignment/assignment.service.js';
+import { AuditService } from '../src/audit/audit.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { clearPublicTables, createIntegrationApp } from './int-test-helpers.js';
 import {
@@ -540,6 +546,125 @@ describe('WP-024B · Withdrawal và replacement với PostgreSQL', () => {
       expect(results.filter((res) => res.status < 300)).toHaveLength(1);
       expect(results.filter((res) => res.status === 422)).toHaveLength(1);
       expect(await responsible(taskId)).toHaveLength(1);
+    });
+  });
+
+  describe('Thứ tự khóa khi rời team (C49-RV01.1)', () => {
+    const responsible = async (taskId: string) =>
+      (
+        await prisma.assignment.findMany({
+          where: { taskId, status: 'ACCEPTED', endedAt: null },
+          select: { userId: true },
+        })
+      ).map((row) => row.userId);
+
+    async function secondTask(manager: TestUser, teamId: string) {
+      return (
+        await api(app, manager)
+          .post('/tasks')
+          .send({
+            teamId,
+            title: 'Task thứ hai',
+            accountableUserId: manager.id,
+            priority: 'MEDIUM',
+            deadlineAt: '2026-12-15T10:00:00Z',
+            deadlineType: 'FLEXIBLE',
+            requiredPeople: 2,
+            assignmentMode: 'DIRECT',
+          })
+          .expect(201)
+      ).body.id as string;
+    }
+
+    async function offerAndAccept(
+      manager: TestUser,
+      member: TestUser,
+      taskId: string,
+    ) {
+      const { version } = await task(manager, taskId);
+      const [offer] = (
+        await api(app, manager)
+          .post(`/tasks/${taskId}/direct-assignments`)
+          .send({ userIds: [member.id], expectedVersion: version })
+          .expect(201)
+      ).body;
+      return api(app, member)
+        .post(`/assignments/${offer.id}/respond`)
+        .send({ response: 'ACCEPTED', expectedVersion: 1 });
+    }
+
+    it('assignment mới commit trên task chưa khóa giữa hai bước: không khóa muộn, chạy lại từ bước 1', async () => {
+      const { manager, alice, bob, workspaceId, taskId } = await setup(2, [
+        'alice',
+        'bob',
+      ]);
+      const teamId = (
+        await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
+      ).teamId;
+      const other = await secondTask(manager, teamId);
+      expect((await offerAndAccept(manager, bob, other)).status).toBe(200);
+      const scope = { workspaceId, teamId, userId: alice.id };
+      const audit = app.get(AuditService);
+      let attempts = 0;
+      await withLeaveRetry(() =>
+        prisma.$transaction(async (tx) => {
+          attempts += 1;
+          const locked = await lockLeavingTasks(tx, scope);
+          if (attempts === 1) {
+            // Commit ở connection khác trên task chưa bị khóa, trước khi bước 2 đọc lại.
+            expect(locked).toEqual([taskId]);
+            expect((await offerAndAccept(manager, alice, other)).status).toBe(
+              200,
+            );
+          } else {
+            expect(locked).toEqual([taskId, other].sort());
+          }
+          await releaseLeavingAssignments(
+            tx,
+            audit,
+            scope,
+            locked,
+            manager.id,
+            'Thành viên bị gỡ khỏi team.',
+            new Date(),
+          );
+        }),
+      );
+      expect(attempts).toBe(2);
+      for (const id of [taskId, other]) {
+        expect(await responsible(id)).toEqual([bob.id]);
+      }
+    });
+
+    it('gỡ khỏi team đồng thời với Accept ở task khác: không lỗi 500, không còn assignment của người đã rời', async () => {
+      const { manager, alice, bob, taskId } = await setup(2, ['alice', 'bob']);
+      const teamId = (
+        await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
+      ).teamId;
+      const other = await secondTask(manager, teamId);
+      expect((await offerAndAccept(manager, bob, other)).status).toBe(200);
+      const { version } = await task(manager, other);
+      const [offer] = (
+        await api(app, manager)
+          .post(`/tasks/${other}/direct-assignments`)
+          .send({ userIds: [alice.id], expectedVersion: version })
+          .expect(201)
+      ).body;
+      const results = await Promise.all([
+        api(app, manager).delete(`/teams/${teamId}/members/${alice.id}`),
+        api(app, alice)
+          .post(`/assignments/${offer.id}/respond`)
+          .send({ response: 'ACCEPTED', expectedVersion: 1 }),
+      ]);
+      expect(results.every((res) => res.status < 500)).toBe(true);
+      expect(results[0].status).toBe(204);
+      const active = await prisma.assignment.count({
+        where: { userId: alice.id, endedAt: null, task: { teamId } },
+      });
+      expect(active).toBe(0);
+      for (const id of [taskId, other]) {
+        expect(await responsible(id)).toEqual([bob.id]);
+      }
     });
   });
 

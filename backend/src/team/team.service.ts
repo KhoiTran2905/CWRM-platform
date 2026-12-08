@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   lockLeavingTasks,
   releaseLeavingAssignments,
+  withLeaveRetry,
 } from '../assignment/assignment.service.js';
 import type { WorkspaceAccess } from '../workspace/workspace.decorators.js';
 
@@ -248,43 +249,50 @@ export class TeamService {
     userId: string,
   ) {
     const scope = { workspaceId: access.workspaceId, teamId, userId };
-    return this.prisma.$transaction(async (tx) => {
-      await lockLeavingTasks(tx, scope);
-      const existing = await lockActiveTeamMembership(tx, teamId, userId);
-      const openAccountableTasks = await tx.task.count({
-        where: { teamId, accountableUserId: userId, status: { not: 'DONE' } },
-      });
-      if (openAccountableTasks > 0) {
-        throw new ApiException(
-          'RESPONSIBILITY_REQUIRED',
-          422,
-          'Thành viên đang là người chịu trách nhiệm (A) của task chưa hoàn thành trong team; hãy đổi A trước.',
-          { openAccountableTaskCount: openAccountableTasks },
+    return withLeaveRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        const lockedTaskIds = await lockLeavingTasks(tx, scope);
+        const existing = await lockActiveTeamMembership(tx, teamId, userId);
+        const openAccountableTasks = await tx.task.count({
+          where: { teamId, accountableUserId: userId, status: { not: 'DONE' } },
+        });
+        if (openAccountableTasks > 0) {
+          throw new ApiException(
+            'RESPONSIBILITY_REQUIRED',
+            422,
+            'Thành viên đang là người chịu trách nhiệm (A) của task chưa hoàn thành trong team; hãy đổi A trước.',
+            { openAccountableTaskCount: openAccountableTasks },
+          );
+        }
+        const now = this.clock.now();
+        await releaseLeavingAssignments(
+          tx,
+          this.audit,
+          scope,
+          lockedTaskIds,
+          actorUserId,
+          'Thành viên bị gỡ khỏi team.',
+          now,
         );
-      }
-      const now = this.clock.now();
-      await releaseLeavingAssignments(
-        tx,
-        this.audit,
-        scope,
-        actorUserId,
-        'Thành viên bị gỡ khỏi team.',
-        now,
-      );
-      await tx.teamMembership.update({
-        where: { id: existing.id },
-        data: { status: 'INACTIVE', version: { increment: 1 }, updatedAt: now },
-      });
-      await this.audit.append(tx, {
-        actorUserId,
-        objectType: 'TEAM_MEMBERSHIP',
-        objectId: existing.id,
-        action: 'TEAM_MEMBER_REMOVED',
-        before: { status: 'ACTIVE' },
-        after: { status: 'INACTIVE' },
-        at: now,
-      });
-    });
+        await tx.teamMembership.update({
+          where: { id: existing.id },
+          data: {
+            status: 'INACTIVE',
+            version: { increment: 1 },
+            updatedAt: now,
+          },
+        });
+        await this.audit.append(tx, {
+          actorUserId,
+          objectType: 'TEAM_MEMBERSHIP',
+          objectId: existing.id,
+          action: 'TEAM_MEMBER_REMOVED',
+          before: { status: 'ACTIVE' },
+          after: { status: 'INACTIVE' },
+          at: now,
+        });
+      }),
+    );
   }
 
   /**

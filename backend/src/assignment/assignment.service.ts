@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
+import { isTransactionConflict } from '../common/errors/prisma-errors.js';
 import { versionConflict } from '../common/errors/version-conflict.js';
 import { pageArgs } from '../common/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -658,13 +659,46 @@ async function leavingAssignments(tx: Db, scope: LeaveScope) {
  * TRƯỚC khi khóa membership. Thao tác assignment khóa task rồi mới khóa membership FOR SHARE, nên giữ cùng thứ tự
  * để không deadlock; sau khi khóa membership, không ai giao thêm được cho người này.
  */
-export async function lockLeavingTasks(tx: Db, scope: LeaveScope) {
+export async function lockLeavingTasks(
+  tx: Db,
+  scope: LeaveScope,
+): Promise<string[]> {
   const taskIds = [
     ...new Set((await leavingAssignments(tx, scope)).map((row) => row.task_id)),
   ].sort();
-  if (taskIds.length === 0) return;
-  await tx.$queryRaw`
-    SELECT id FROM tasks WHERE id = ANY(${taskIds}::uuid[]) ORDER BY id FOR UPDATE`;
+  if (taskIds.length > 0) {
+    await tx.$queryRaw`
+      SELECT id FROM tasks WHERE id = ANY(${taskIds}::uuid[]) ORDER BY id FOR UPDATE`;
+  }
+  return taskIds;
+}
+
+/** Tập task đổi giữa bước 1 và bước 2; withLeaveRetry chạy lại cả transaction. */
+class LeaveTasksChanged extends Error {}
+
+const LEAVE_ATTEMPTS = 3;
+
+/**
+ * C49-RV01.1: chạy lại transaction gỡ/vô hiệu hóa membership khi tập task đổi giữa chừng, hoặc khi Postgres báo
+ * deadlock/write conflict (P2034). Hết lượt thì trả 409 để client thử lại, không để lỗi 500 hay dữ liệu dở dang.
+ */
+export async function withLeaveRetry<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      const retryable =
+        error instanceof LeaveTasksChanged || isTransactionConflict(error);
+      if (!retryable) throw error;
+      if (attempt >= LEAVE_ATTEMPTS) {
+        throw new ApiException(
+          'VERSION_CONFLICT',
+          409,
+          'Assignment của thành viên vừa thay đổi; hãy tải lại và thử lại.',
+        );
+      }
+    }
+  }
 }
 
 /**
@@ -676,13 +710,18 @@ export async function releaseLeavingAssignments(
   tx: Db,
   audit: AuditService,
   scope: LeaveScope,
+  lockedTaskIds: string[],
   actorUserId: string,
   reason: string,
   now: Date,
 ) {
-  // shortcut: task có assignment mới commit giữa bước 1 và bước 2 được khóa muộn ở đây; hiếm, Postgres tự gỡ deadlock nếu có.
-  await lockLeavingTasks(tx, scope);
   const rows = await leavingAssignments(tx, scope);
+  // C49-RV01.1: assignment commit giữa bước 1 và lúc khóa membership nằm trên task chưa khóa. Khóa muộn sẽ ngược thứ tự
+  // task → membership và có thể deadlock, nên hủy transaction để withLeaveRetry chạy lại từ bước 1 (lần sau đã khóa).
+  const locked = new Set(lockedTaskIds);
+  if (rows.some((row) => !locked.has(row.task_id))) {
+    throw new LeaveTasksChanged();
+  }
   if (rows.length === 0) return;
   const inReview = [
     ...new Set(
