@@ -48,8 +48,8 @@ interface Notice {
 }
 
 type FormState =
-  | { mode: "create" }
-  | { mode: "edit"; milestone: Milestone }
+  | { mode: "create"; session: number }
+  | { mode: "edit"; milestone: Milestone; session: number }
   | null;
 
 export interface MilestoneManagerProps {
@@ -140,6 +140,7 @@ export function MilestoneManager({
   const activePageSize = initialPage?.pageSize ?? initialPageSize ?? PAGE_SIZE;
   const activeTeamRef = useRef(initialTeamId ?? teams[0]?.id ?? "");
   const requestSeqRef = useRef(0);
+  const formSessionRef = useRef(0);
 
   const [pageData, setPageData] = useState<MilestonePage | null>(initialPage);
   const [page, setPage] = useState(initialPage?.page ?? 1);
@@ -205,6 +206,7 @@ export function MilestoneManager({
     if (!nextTeamId || nextTeamId === teamId) return;
     activeTeamRef.current = nextTeamId;
     requestSeqRef.current += 1;
+    formSessionRef.current += 1;
     setTeamId(nextTeamId);
     setPage(1);
     setPageData(null);
@@ -214,6 +216,16 @@ export function MilestoneManager({
     setConfirmTarget(null);
     setConfirmError(null);
     void load(nextTeamId, 1);
+  }
+
+  function openForm(next: { mode: "create" } | { mode: "edit"; milestone: Milestone }) {
+    setForm({ ...next, session: ++formSessionRef.current });
+  }
+
+  function closeForm(session: number) {
+    if (session !== formSessionRef.current) return;
+    formSessionRef.current += 1;
+    setForm(null);
   }
 
   function goToPage(nextPage: number) {
@@ -233,8 +245,9 @@ export function MilestoneManager({
     router.refresh();
   }
 
-  async function reloadAfterFormConflict() {
-    setForm(null);
+  async function reloadAfterFormConflict(session: number) {
+    if (session !== formSessionRef.current) return;
+    closeForm(session);
     await reloadCurrent();
     setNotice({
       kind: "info",
@@ -246,30 +259,22 @@ export function MilestoneManager({
   async function handleSaved(
     saved: Milestone,
     mode: "create" | "edit",
+    session: number,
   ) {
-    if (saved.teamId !== activeTeamRef.current) {
-      setNotice({
-        kind: "success",
-        message:
-          mode === "create"
-            ? `Đã tạo milestone "${saved.name}" ở team trước đó.`
-            : `Đã cập nhật milestone "${saved.name}" ở team trước đó.`,
-      });
-      router.refresh();
-      return;
-    }
+    // A -> B -> A is still a different form session, even when the Team ID matches.
+    if (session !== formSessionRef.current || saved.teamId !== activeTeamRef.current) return;
     setForm(null);
     if (mode === "create") {
       setPage(1);
       await load(saved.teamId, 1);
-      if (saved.teamId !== activeTeamRef.current) return;
+      if (saved.teamId !== activeTeamRef.current || session !== formSessionRef.current) return;
       setNotice({
         kind: "success",
         message: `Đã tạo milestone "${saved.name}".`,
       });
     } else {
       await load(saved.teamId, page);
-      if (saved.teamId !== activeTeamRef.current) return;
+      if (saved.teamId !== activeTeamRef.current || session !== formSessionRef.current) return;
       setNotice({
         kind: "success",
         message: `Đã cập nhật milestone "${saved.name}".`,
@@ -286,23 +291,31 @@ export function MilestoneManager({
   async function handleConfirm() {
     if (!confirmTarget || confirmPending) return;
     const targetTeamId = confirmTarget.teamId;
+    const viewSession = formSessionRef.current;
     setConfirmPending(true);
     setConfirmError(null);
     try {
       const updated = await confirmMilestoneCompletion(confirmTarget.id, {
         expectedVersion: confirmTarget.version,
       });
+      if (targetTeamId !== activeTeamRef.current || viewSession !== formSessionRef.current) return;
       setConfirmTarget(null);
-      if (targetTeamId === activeTeamRef.current) {
-        await load(targetTeamId, page);
-      }
+      await load(targetTeamId, page);
+      if (targetTeamId !== activeTeamRef.current || viewSession !== formSessionRef.current) return;
       setNotice({
         kind: "success",
         message: `Đã xác nhận hoàn thành milestone "${updated.name}".`,
       });
       router.refresh();
     } catch (cause) {
-      setConfirmError(toMilestoneErrorInfo(cause));
+      if (targetTeamId !== activeTeamRef.current || viewSession !== formSessionRef.current) return;
+      const info = toMilestoneErrorInfo(cause);
+      if ([401, 403, 404, 409].includes(info.status)) {
+        setConfirmTarget(null);
+        setPageData(null);
+        await load(targetTeamId, page);
+        router.refresh();
+      } else setConfirmError(info);
     } finally {
       setConfirmPending(false);
     }
@@ -382,12 +395,13 @@ export function MilestoneManager({
       {form ? (
         <div style={{ marginBottom: 16 }}>
           <MilestoneForm
+            key={form.session}
             mode={form.mode}
             teamId={teamId}
             milestone={form.mode === "edit" ? form.milestone : undefined}
-            onSaved={handleSaved}
-            onCancel={() => setForm(null)}
-            onReload={reloadAfterFormConflict}
+            onSaved={(saved, mode) => handleSaved(saved, mode, form.session)}
+            onCancel={() => closeForm(form.session)}
+            onReload={() => reloadAfterFormConflict(form.session)}
           />
         </div>
       ) : null}
@@ -510,7 +524,7 @@ export function MilestoneManager({
               <button
                 type="button"
                 className="button button-primary"
-                onClick={() => setForm({ mode: "create" })}
+                onClick={() => openForm({ mode: "create" })}
               >
                 <Plus size={14} />
                 <span>Tạo milestone</span>
@@ -574,7 +588,7 @@ export function MilestoneManager({
                           <button
                             type="button"
                             className="button button-primary"
-                            onClick={() => setForm({ mode: "create" })}
+                            onClick={() => openForm({ mode: "create" })}
                           >
                             <Plus size={14} />
                             <span>Tạo milestone</span>
@@ -682,7 +696,7 @@ export function MilestoneManager({
                                     fontSize: 11,
                                   }}
                                   onClick={() =>
-                                    setForm({
+                                    openForm({
                                       mode: "edit",
                                       milestone,
                                     })

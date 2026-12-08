@@ -49,7 +49,7 @@ function naturalMessage(status: number, code: string): string | undefined {
     case "FORBIDDEN":
       return "Bạn không có quyền thực hiện thao tác này.";
     case "NOT_FOUND":
-      return "Không tìm thấy milestone.";
+      return "Không tìm thấy dữ liệu hoặc bạn không còn quyền xem.";
     case "VALIDATION_ERROR":
       return "Dữ liệu gửi lên không hợp lệ.";
     case "UNAUTHENTICATED":
@@ -66,7 +66,7 @@ function naturalMessage(status: number, code: string): string | undefined {
     case 403:
       return "Bạn không có quyền thực hiện thao tác này.";
     case 404:
-      return "Không tìm thấy milestone.";
+      return "Không tìm thấy dữ liệu hoặc bạn không còn quyền xem.";
     case 400:
       return "Dữ liệu gửi lên không hợp lệ.";
     case 401:
