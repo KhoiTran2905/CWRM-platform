@@ -1,8 +1,10 @@
 openapi: 3.0.3
 info:
   title: CWRM API
-  version: 0.3.6-draft
+  version: 0.3.7-draft
   description: |
+    Trạng thái phiên bản 0.3.7-draft: revision gom các quy ước API PM đã duyệt khi nghiệm thu Assignment (CWRM-44 #10430, #10445), Open Work (CWRM-50 #10431, #10446) và Withdrawal/Replacement (CWRM-49 #10447 năm quy ước, #10470 ba quy ước). Chỉ sửa mô tả, mã lỗi và trường đã có trong mã; không thêm endpoint, không đổi Scope/WBS. PM chấp thuận gom vào một PR contract riêng ở CWRM-50 #10446 và CWRM-49 #10470. Quy ước của CWRM-51 (WP-026) chưa được duyệt nên chưa nằm trong bản này.
+
     Trạng thái phiên bản 0.3.6-draft: Review Candidate cho WP-015B (CWRM-43, Milestone API). PM duyệt M-01–M-08 và điều chỉnh M-05 ở CWRM-39 #10349 (05/12/2026), chấp nhận hướng triển khai và duyệt ánh xạ lỗi M-05 ở CWRM-43 #10355. PM xác minh delta cuối và phê duyệt phát hành ở CWRM-43 #10361 (05/12/2026); thành baseline trên main khi PR #18 được merge ngày 06/12/2026 (merge commit 9307eba), backend Milestone vào main qua PR #19 (merge commit f0de239). Phát hành contract không phải nghiệm thu WP-015B. Sửa listMilestones, createMilestone, updateMilestone, confirmMilestoneCompletion, các schema Milestone, MilestoneCreateRequest, MilestonePatchRequest, và thêm quy tắc M-05 vào mô tả createTask, updateTask. Thay đổi schema duy nhất: MilestonePatchRequest thêm expectedVersion bắt buộc (M-01) cùng response 409/422 của updateMilestone; còn lại là mô tả và giới hạn độ dài. Không thêm path, mã lỗi hay x-permission. Xây trên 0.3.5-draft dưới đây.
 
     Trạng thái phiên bản 0.3.5-draft: revision Task CRUD Core theo 37 quy tắc C34-01–C34-07 (PM duyệt hướng hoàn thiện ở CWRM-34 #10233, 28/11/2026; C33-05.4) và giới hạn độ dài C34-08 (CWRM-34 #10268, 01/12/2026). Chỉ sửa mô tả và giới hạn của listTasks, createTask, getTask, updateTask, updateTaskRequiredPeople cùng các schema request của chúng; không thêm path, mã lỗi hay trường. PM chấp nhận nội dung 37 quy tắc và cho chuẩn bị phát hành ở CWRM-34 #10268 (C34-09.1, C34-09.3), rồi phê duyệt phát hành ở CWRM-34 #10300 (03/12/2026, C34-09.5a–09.5f). Thành baseline trên main khi PR #15 được merge ngày 04/12/2026 (merge commit 544a5da, C34-09.5c, C34-09.5d). Phát hành contract không phải nghiệm thu WP-015A. Ca phụ thuộc Milestone, Assignment và occupiedSlots thực tế vẫn Pending/BLOCKED (C34-09.5f). Xây trên 0.3.4-draft dưới đây.
@@ -281,7 +283,7 @@ paths:
       operationId: updateWorkspaceMembership
       tags: [Workspace]
       summary: Đổi quyền hoặc trạng thái membership
-      description: Quyền WORKSPACE_MANAGER; đổi Manager ACTIVE cuối thành MEMBER hoặc INACTIVE trả 422 LAST_MANAGER_REQUIRED, kể cả khi hai request chạy đồng thời. Hạ quyền hoặc vô hiệu hóa Manager đang là A của task chưa DONE trả 422 RESPONSIBILITY_REQUIRED; server không tự chuyển A, không kết thúc assignment. Chuyển INACTIVE thì mọi team membership của người đó trong workspace cũng chuyển INACTIVE, cùng transaction với audit (C33-02.2, C33-02.3). Guard R (Scope §3.3, task chưa DONE không được mất R Accepted cuối) áp dụng cho việc chuyển INACTIVE giống removeWorkspaceMembership — nếu người đó là R Accepted cuối của task chưa DONE trong workspace thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì. Hạ MANAGER thành MEMBER không làm mất R nên không qua guard R, chỉ qua guard Manager cuối và guard A. Guard R kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026). Gửi đúng role/status đang có là no-op, trả 200 và không ghi audit.
+      description: Quyền WORKSPACE_MANAGER; đổi Manager ACTIVE cuối thành MEMBER hoặc INACTIVE trả 422 LAST_MANAGER_REQUIRED, kể cả khi hai request chạy đồng thời. Hạ quyền hoặc vô hiệu hóa Manager đang là A của task chưa DONE trả 422 RESPONSIBILITY_REQUIRED; server không tự chuyển A, không kết thúc assignment. Chuyển INACTIVE thì mọi team membership của người đó trong workspace cũng chuyển INACTIVE, cùng transaction với audit (C33-02.2, C33-02.3). Guard R (Scope §3.3, task chưa DONE không được mất R Accepted cuối) áp dụng cho việc chuyển INACTIVE giống removeWorkspaceMembership — nếu người đó là R Accepted cuối của task chưa DONE trong workspace thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì. Hạ MANAGER thành MEMBER không làm mất R nên không qua guard R, chỉ qua guard Manager cuối và guard A. Guard R kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026). Khi chuyển INACTIVE, quy ước 0.3.7-draft (CWRM-49 #10470) — khi qua guard, mọi assignment chưa kết thúc của người bị gỡ trên task chưa DONE trong phạm vi bị gỡ kết thúc cùng transaction — R Accepted có endedReason=ENDED_BY_MANAGER, lời giao Pending có endedReason=CANCELLED_BY_MANAGER, Withdrawal Request PENDING của R đã kết thúc tự chuyển APPROVED; ghi actor, timestamp server, lý do gỡ, tăng version task và audit. Người đó còn assignment chưa kết thúc trên task REVIEW trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW kèm details.taskIds và không đổi gì; kiểm trước guard R. Lỗi guard R kèm details.lastResponsibleTaskIds (C49-RV01, CWRM-49 #10447). Danh sách id trong details sắp tăng dần. Gửi đúng role/status đang có là no-op, trả 200 và không ghi audit.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MembershipPatchRequest'}}}}
       responses:
@@ -298,7 +300,7 @@ paths:
       operationId: removeWorkspaceMembership
       tags: [Workspace]
       summary: Gỡ thành viên workspace
-      description: Quyền WORKSPACE_MANAGER; gỡ Manager ACTIVE cuối trả 422 LAST_MANAGER_REQUIRED, gỡ Manager đang là A của task chưa DONE trả 422 RESPONSIBILITY_REQUIRED. Membership workspace và mọi team membership của người đó trong workspace chuyển INACTIVE, cùng transaction với audit; lịch sử task, assignment, membership và audit được giữ, workspace khác không bị ảnh hưởng. Tham gia lại workspace (Accept lời mời mới) không tự khôi phục team cũ; Manager thêm lại team và đặt lại Main Role (C33-02.2). Guard R (Scope §3.3) — nếu người đó là R Accepted cuối của task chưa DONE trong workspace thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì; guard kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026).
+      description: Quyền WORKSPACE_MANAGER; gỡ Manager ACTIVE cuối trả 422 LAST_MANAGER_REQUIRED, gỡ Manager đang là A của task chưa DONE trả 422 RESPONSIBILITY_REQUIRED. Membership workspace và mọi team membership của người đó trong workspace chuyển INACTIVE, cùng transaction với audit; lịch sử task, assignment, membership và audit được giữ, workspace khác không bị ảnh hưởng. Tham gia lại workspace (Accept lời mời mới) không tự khôi phục team cũ; Manager thêm lại team và đặt lại Main Role (C33-02.2). Guard R (Scope §3.3) — nếu người đó là R Accepted cuối của task chưa DONE trong workspace thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì; guard kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026). Quy ước 0.3.7-draft (CWRM-49 #10470) — khi qua guard, mọi assignment chưa kết thúc của người bị gỡ trên task chưa DONE trong phạm vi bị gỡ kết thúc cùng transaction — R Accepted có endedReason=ENDED_BY_MANAGER, lời giao Pending có endedReason=CANCELLED_BY_MANAGER, Withdrawal Request PENDING của R đã kết thúc tự chuyển APPROVED; ghi actor, timestamp server, lý do gỡ, tăng version task và audit. Người đó còn assignment chưa kết thúc trên task REVIEW trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW kèm details.taskIds và không đổi gì; kiểm trước guard R. Lỗi guard R kèm details.lastResponsibleTaskIds (C49-RV01, CWRM-49 #10447). Danh sách id trong details sắp tăng dần.
       x-permission: WORKSPACE_MANAGER
       responses:
         '204': {description: Membership đã gỡ}
@@ -507,7 +509,7 @@ paths:
       operationId: removeTeamMember
       tags: [Team]
       summary: Gỡ thành viên khỏi team
-      description: Quyền WORKSPACE_MANAGER; gỡ người đang là A của task chưa DONE thuộc team này trả 422 RESPONSIBILITY_REQUIRED (C33-02.3). Membership team chuyển INACTIVE, cùng transaction với audit, lịch sử được giữ. Guard R (Scope §3.3) — nếu người đó là R Accepted cuối của task chưa DONE thuộc team này thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì; guard kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026).
+      description: Quyền WORKSPACE_MANAGER; gỡ người đang là A của task chưa DONE thuộc team này trả 422 RESPONSIBILITY_REQUIRED (C33-02.3). Membership team chuyển INACTIVE, cùng transaction với audit, lịch sử được giữ. Guard R (Scope §3.3) — nếu người đó là R Accepted cuối của task chưa DONE thuộc team này thì trả 422 RESPONSIBILITY_REQUIRED và không đổi gì; guard kiểm được khi module assignment có dữ liệu (WP-024A/B, WP-026). Quy ước 0.3.7-draft (CWRM-49 #10470) — khi qua guard, mọi assignment chưa kết thúc của người bị gỡ trên task chưa DONE thuộc team này kết thúc cùng transaction — R Accepted có endedReason=ENDED_BY_MANAGER, lời giao Pending có endedReason=CANCELLED_BY_MANAGER, Withdrawal Request PENDING của R đã kết thúc tự chuyển APPROVED; ghi actor, timestamp server, lý do gỡ, tăng version task và audit. Người đó còn assignment chưa kết thúc trên task REVIEW trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW kèm details.taskIds và không đổi gì; kiểm trước guard R. Lỗi guard R kèm details.lastResponsibleTaskIds (C49-RV01, CWRM-49 #10447). Danh sách id trong details sắp tăng dần.
       x-permission: WORKSPACE_MANAGER
       responses:
         '204': {description: Đã gỡ thành viên}
@@ -809,6 +811,7 @@ paths:
       description: |
         Quyền WORKSPACE_MEMBER; MANAGER xem mọi team trong workspace, MEMBER chỉ thấy task của team mình thuộc. Lọc theo teamId, status, priority, riskLevel, assignmentMode, openWorkState, accountableUserId, responsibleUserId, deadlineBefore và deadlineAfter. Danh sách Open Work lọc assignmentMode=OPEN_WORK cùng openWorkState=OPEN hoặc TEMPORARILY_FULL; hàng chờ review của A dùng status=REVIEW cùng accountableUserId.
         Quy tắc P-02 của 0.3.4-draft (EST-03; PM duyệt thiết kế ở CWRM-33 #10203, nghiệm thu contract ở #10245), áp dụng khi module nguồn chưa triển khai: riskLevel cần risk snapshot, responsibleUserId cần assignment ACCEPTED còn hiệu lực, openWorkState cần trạng thái Open Work. Khi query có bất kỳ bộ lọc nào trong số này mà module nguồn chưa có, trả 422 FILTER_NOT_AVAILABLE, kể cả khi đi cùng bộ lọc đã hỗ trợ; details.unsupportedFilters liệt kê đúng các bộ lọc đó, sắp theo tên. Server không bỏ qua bộ lọc, không trả 200 với items rỗng để che việc chưa hỗ trợ và không gán giá trị mặc định. Kiểm quyền workspace chạy trước: người không có membership ACTIVE vẫn nhận 404. Query chỉ gồm bộ lọc đã hỗ trợ mà không khớp task nào thì trả 200 với items rỗng. Khi module nguồn sẵn sàng, bộ lọc tương ứng chạy trên dữ liệu thật và không còn trả mã này.
+        Quy tắc 0.3.7-draft: responsibleUserId lọc task có assignment ACCEPTED chưa kết thúc của user đó, cùng định nghĩa với responsibleUserIds (C44-RV01, CWRM-44 #10445); openWorkState lọc theo trạng thái Open Work thực tế, cùng định nghĩa với openWork.state, gồm cả TEMPORARILY_FULL (C50-RV01, CWRM-50 #10446). Cả hai chạy sau kiểm quyền, trước sắp xếp và phân trang, giữ ACL Manager/Member. Hai bộ lọc này không còn trả 422 FILTER_NOT_AVAILABLE; hiện chỉ riskLevel còn trả mã này.
         Quy tắc 0.3.5-draft (CWRM-34 #10233). C34-01: deadlineAfter lấy deadlineAt >= deadlineAfter, deadlineBefore lấy deadlineAt < deadlineBefore; dùng riêng hoặc cùng nhau; so sánh thời điểm sau khi chuẩn hóa múi giờ, không so chuỗi. C34-02: thứ tự mặc định deadlineAt tăng dần, cùng deadline thì id tăng dần; lọc theo quyền và bộ lọc trước, rồi mới sắp và phân trang; không tự ưu tiên risk, priority hay status. C34-07: Member chỉ thấy task của team mình là thành viên ACTIVE; teamId của team ngoài phạm vi hoặc không tồn tại trả 200 với TaskPage rỗng khi các điều kiện khác hợp lệ, không lộ tên team hay tổng số task ngoài quyền; caller không có membership ACTIVE trong workspace nhận 404; bộ lọc chưa hỗ trợ vẫn trả 422 theo P-02, không dùng 200 rỗng để che.
       x-permission: WORKSPACE_MEMBER
       parameters:
@@ -893,7 +896,7 @@ paths:
       operationId: updateTaskRequiredPeople
       tags: [Task]
       summary: Đổi số người cần cho task
-      description: Quyền WORKSPACE_MANAGER; task chưa DONE (422 INVALID_STATE_TRANSITION), expectedVersion bắt buộc (version cũ trả 409 trước khi xét no-op), không giảm dưới occupiedSlots là chỗ Accepted và Direct Pending đang giữ (C34-06.5; kiểm chứng khi module assignment có dữ liệu). requiredPeople là số nguyên từ 1 đến 2147483647 (C34-06.1). Gửi đúng giá trị đang có là no-op, giữ version, không ghi audit.
+      description: Quyền WORKSPACE_MANAGER; task chưa DONE (422 INVALID_STATE_TRANSITION), expectedVersion bắt buộc (version cũ trả 409 trước khi xét no-op), không giảm dưới occupiedSlots là chỗ Accepted và Direct Pending đang giữ (C34-06.5; kiểm chứng khi module assignment có dữ liệu). requiredPeople là số nguyên từ 1 đến 2147483647 (C34-06.1). Gửi đúng giá trị đang có là no-op, giữ version, không ghi audit. C50-RV02 (CWRM-50 #10446) — giảm requiredPeople xuống bằng acceptedCount khi Open Work đang OPEN hoặc TEMPORARILY_FULL thì cùng transaction đóng chính thức với closedReason=FILLED và reject request PENDING với decisionReasonCode=FILLED, decidedByUserId=null; tăng lại requiredPeople không tự mở lại.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RequiredPeoplePatchRequest'}}}}
       responses:
@@ -1052,7 +1055,7 @@ paths:
       operationId: createDirectAssignments
       tags: [Assignment]
       summary: Gửi đề nghị Direct Assignment
-      description: Quyền WORKSPACE_MANAGER; task TO_DO/IN_PROGRESS/BLOCKED, người được giao phải là thành viên ACTIVE của team. Role/Skill chỉ tham khảo. Direct Pending giữ slot; transaction khóa task và không vượt requiredPeople. Có thể đặt Task Role tùy chọn trong request.
+      description: Quyền WORKSPACE_MANAGER; task TO_DO/IN_PROGRESS/BLOCKED, người được giao phải là thành viên ACTIVE của team. Role/Skill chỉ tham khảo. Direct Pending giữ slot; transaction khóa task và không vượt requiredPeople. Có thể đặt Task Role tùy chọn trong request. Quy ước 0.3.7-draft (CWRM-44 #10430) — expectedVersion là version Task; tạo thành công làm tăng version Task. Người được giao không phải thành viên ACTIVE của team trả 400 VALIDATION_ERROR kèm details.invalidUserIds.
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DirectAssignmentCreateRequest'}}}}
       responses:
@@ -1072,7 +1075,7 @@ paths:
       operationId: respondToDirectAssignment
       tags: [Assignment]
       summary: Member Accept hoặc Decline
-      description: 'Quyền SELF; chỉ đúng người nhận phản hồi assignment DIRECT hoặc REPLACEMENT đang PENDING_ACCEPTANCE. Decline không bắt buộc lý do; nếu gửi thì không được rỗng. Luôn lưu actor, timestamp server, status và audit, đồng thời giải phóng slot giữ chỗ; lưu lý do nếu có. Accept tạo/đổi R nhưng không Start task; Accept replacement kết thúc R cũ và kích hoạt R mới trong một transaction. Nếu acceptedCount đạt requiredPeople, cùng transaction Open Work chính thức đóng và request Pending bị reject.'
+      description: 'Quyền SELF; chỉ đúng người nhận phản hồi assignment DIRECT hoặc REPLACEMENT đang PENDING_ACCEPTANCE. Decline không bắt buộc lý do; nếu gửi thì không được rỗng. Luôn lưu actor, timestamp server, status và audit, đồng thời giải phóng slot giữ chỗ; lưu lý do nếu có. Accept tạo/đổi R nhưng không Start task; Accept replacement kết thúc R cũ và kích hoạt R mới trong một transaction. Nếu acceptedCount đạt requiredPeople, cùng transaction Open Work chính thức đóng và request Pending bị reject. Quy ước 0.3.7-draft: expectedVersion là version Assignment; phản hồi làm tăng version Task (CWRM-44 #10430). Accept khi caller đã là R Accepted trên cùng task trả 409 UNIQUE_CONFLICT. Accept replacement mà R cũ đã kết thúc hợp lệ trước đó thì kiểm slot trong transaction; hết slot trả 409 CAPACITY_EXCEEDED. Withdrawal Request PENDING của R cũ tự chuyển APPROVED (CWRM-49 #10447).'
       x-permission: SELF
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AssignmentResponseRequest'}}}}
       responses:
@@ -1092,7 +1095,7 @@ paths:
       operationId: managerEndAssignment
       tags: [Assignment]
       summary: Manager đóng đề nghị hoặc kết thúc assignment
-      description: Quyền WORKSPACE_MANAGER; lý do bắt buộc. Hủy đề nghị Direct hoặc replacement đang PENDING_ACCEPTANCE (endedReason=CANCELLED_BY_MANAGER) hoặc kết thúc một R Accepted (endedReason=ENDED_BY_MANAGER); ghi endedAt và endedByUserId, không đổi status thành DECLINED. Chỉ khi task TO_DO/IN_PROGRESS/BLOCKED; ở REVIEW trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW. Kết thúc R cuối khi chưa có R Accepted khác trả 422 RESPONSIBILITY_REQUIRED.
+      description: Quyền WORKSPACE_MANAGER; lý do bắt buộc. Hủy đề nghị Direct hoặc replacement đang PENDING_ACCEPTANCE (endedReason=CANCELLED_BY_MANAGER) hoặc kết thúc một R Accepted (endedReason=ENDED_BY_MANAGER); ghi endedAt và endedByUserId, không đổi status thành DECLINED. Chỉ khi task TO_DO/IN_PROGRESS/BLOCKED; ở REVIEW trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW. Kết thúc R cuối khi chưa có R Accepted khác trả 422 RESPONSIBILITY_REQUIRED. Quy ước 0.3.7-draft — expectedVersion là version Assignment; kết thúc làm tăng version Task (CWRM-44 #10430). Withdrawal Request PENDING của R bị kết thúc tự chuyển APPROVED với actor và thời điểm của thao tác kết thúc; audit ghi lý do 'Assignment đã kết thúc.' để phân biệt với Manager chủ động duyệt (CWRM-49 #10447).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReasonVersionRequest'}}}}
       responses:
@@ -1112,7 +1115,7 @@ paths:
       operationId: openWorkRegistration
       tags: [Assignment]
       summary: Mở đăng ký Open Work
-      description: Quyền WORKSPACE_MANAGER; task phải dùng OPEN_WORK, còn thiếu R và ở TO_DO hoặc IN_PROGRESS. Reopen không áp dụng khi task REVIEW/DONE.
+      description: Quyền WORKSPACE_MANAGER; task phải dùng OPEN_WORK, còn thiếu R và ở TO_DO hoặc IN_PROGRESS. Reopen không áp dụng khi task REVIEW/DONE. expectedVersion là version Task (CWRM-50 #10431).
       x-permission: WORKSPACE_MANAGER
       requestBody: {$ref: '#/components/requestBodies/VersionAction'}
       responses:
@@ -1132,7 +1135,7 @@ paths:
       operationId: closeOpenWorkRegistration
       tags: [Assignment]
       summary: Đóng đăng ký Open Work
-      description: Quyền WORKSPACE_MANAGER; Manager đóng chính thức với closedReason=MANAGER_CLOSED và cùng transaction chuyển request PENDING thành REJECTED với decisionReasonCode=MANAGER_CLOSED, message “Manager đóng đăng ký”. Hệ thống chỉ tự đóng khi acceptedCount == requiredPeople, closedReason=FILLED và Pending bị từ chối với decisionReasonCode=FILLED. Không tự đóng khi task Start và không tự mở lại sau khi đã đóng chính thức.
+      description: Quyền WORKSPACE_MANAGER; Manager đóng chính thức với closedReason=MANAGER_CLOSED và cùng transaction chuyển request PENDING thành REJECTED với decisionReasonCode=MANAGER_CLOSED, message “Manager đóng đăng ký”. Hệ thống chỉ tự đóng khi acceptedCount == requiredPeople, closedReason=FILLED và Pending bị từ chối với decisionReasonCode=FILLED. Không tự đóng khi task Start và không tự mở lại sau khi đã đóng chính thức. expectedVersion là version Task (CWRM-50 #10431).
       x-permission: WORKSPACE_MANAGER
       requestBody: {$ref: '#/components/requestBodies/VersionAction'}
       responses:
@@ -1152,7 +1155,7 @@ paths:
       operationId: checkOpenWorkEligibility
       tags: [Assignment]
       summary: Xem khả năng Apply và mức phù hợp của tôi
-      description: Quyền TASK_ACCESS. Trả khả năng Apply của người gọi cùng matched/missing role/skill tham khảo; Role/Skill không quyết định canApply.
+      description: Quyền TASK_ACCESS. Trả khả năng Apply của người gọi cùng matched/missing role/skill tham khảo; Role/Skill không quyết định canApply. Caller có TASK_ACCESS nhưng không phải thành viên ACTIVE của team (Manager ngoài team) nhận canApply=false, blockedReason=null (CWRM-50 #10431).
       x-permission: TASK_ACCESS
       responses:
         '200': {description: Eligibility, content: {application/json: {schema: {$ref: '#/components/schemas/Eligibility'}}}}
@@ -1184,7 +1187,7 @@ paths:
       operationId: createOpenWorkRequest
       tags: [Assignment]
       summary: Gửi request Open Work
-      description: Quyền SELF; caller phải là thành viên ACTIVE của team, Apply không bị gate bởi Role/Skill. Task phải OPEN_WORK, state OPEN và TO_DO/IN_PROGRESS; state TEMPORARILY_FULL trả 409 OPEN_WORK_TEMPORARILY_FULL với message “Hết suất tạm thời do lời mời chờ xác nhận”; CLOSED/NOT_OPENED trả 422 OPEN_WORK_CLOSED. Mỗi người tối đa một request PENDING và không Apply khi đã là R. Pending request không giữ slot.
+      description: Quyền SELF; caller phải là thành viên ACTIVE của team, Apply không bị gate bởi Role/Skill. Task phải OPEN_WORK, state OPEN và TO_DO/IN_PROGRESS; state TEMPORARILY_FULL trả 409 OPEN_WORK_TEMPORARILY_FULL với message “Hết suất tạm thời do lời mời chờ xác nhận”; CLOSED/NOT_OPENED trả 422 OPEN_WORK_CLOSED. Mỗi người tối đa một request PENDING và không Apply khi đã là R. Pending request không giữ slot. expectedVersion là version Task (CWRM-50 #10431).
       x-permission: SELF
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OpenWorkRequestCreate'}}}}
       responses:
@@ -1244,7 +1247,7 @@ paths:
       operationId: withdrawOpenWorkRequest
       tags: [Assignment]
       summary: Rút request đang Pending
-      description: Quyền SELF; chỉ người gửi rút request PENDING.
+      description: Quyền SELF; chỉ người gửi rút request PENDING. Request không còn PENDING trả 422 INVALID_STATE_TRANSITION (CWRM-50 #10431).
       x-permission: SELF
       responses:
         '200': {description: Request WITHDRAWN, content: {application/json: {schema: {$ref: '#/components/schemas/OpenWorkRequest'}}}}
@@ -1252,6 +1255,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /open-work-requests/{requestId}/approve:
@@ -1261,7 +1265,7 @@ paths:
       operationId: approveOpenWorkRequest
       tags: [Assignment]
       summary: Duyệt Open Work request
-      description: Quyền WORKSPACE_MANAGER; transaction khóa task, kiểm lại team ACTIVE và capacity rồi tạo assignment ACCEPTED và R, không cần Accept lần hai. Body gửi expectedVersion của task và taskRoleId tùy chọn. Không kiểm Role/Skill gate; khi đủ acceptedCount, đóng Open Work và reject Pending còn lại cùng transaction.
+      description: Quyền WORKSPACE_MANAGER; transaction khóa task, kiểm lại team ACTIVE và capacity rồi tạo assignment ACCEPTED và R, không cần Accept lần hai. Body gửi expectedVersion của task và taskRoleId tùy chọn. Không kiểm Role/Skill gate; khi đủ acceptedCount, đóng Open Work và reject Pending còn lại cùng transaction; request bị reject tự động do FILLED có decidedByUserId=null (CWRM-50 #10431).
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OpenWorkApprovalRequest'}}}}
       responses:
@@ -1866,7 +1870,7 @@ paths:
       operationId: updateAssignmentTaskRole
       tags: [Assignment]
       summary: Đổi Task Role của assignment
-      description: Quyền WORKSPACE_MANAGER. Gửi taskRoleId hoặc null, kèm reason và expectedVersion; chỉ task TO_DO/IN_PROGRESS/BLOCKED. Lưu lịch sử trong audit log.
+      description: Quyền WORKSPACE_MANAGER. Gửi taskRoleId hoặc null, kèm reason và expectedVersion; chỉ task TO_DO/IN_PROGRESS/BLOCKED. Lưu lịch sử trong audit log. expectedVersion là version Assignment (CWRM-44 #10430).
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -1957,7 +1961,7 @@ paths:
       operationId: requestAssignmentWithdrawal
       tags: [Assignment]
       summary: Yêu cầu rút khỏi assignment
-      description: Quyền ASSIGNMENT_OWNER; chỉ task TO_DO/IN_PROGRESS/BLOCKED. Request PENDING không kết thúc trách nhiệm; bắt buộc reason.
+      description: Quyền ASSIGNMENT_OWNER; chỉ task TO_DO/IN_PROGRESS/BLOCKED. Request PENDING không kết thúc trách nhiệm; bắt buộc reason. expectedVersion là version Assignment (CWRM-49 #10447).
       x-permission: ASSIGNMENT_OWNER
       requestBody:
         required: true
@@ -2013,7 +2017,7 @@ paths:
       operationId: cancelWithdrawalRequest
       tags: [Assignment]
       summary: Hủy yêu cầu rút việc của tôi
-      description: Quyền SELF; chỉ chủ assignment được hủy request đang PENDING.
+      description: Quyền SELF; chỉ chủ assignment được hủy request đang PENDING. expectedVersion là version Withdrawal Request; sau khi tải lại trang, lấy id và version từ Task.myPendingWithdrawal (CWRM-49 #10447, #10470).
       x-permission: SELF
       requestBody:
         required: true
@@ -2042,7 +2046,7 @@ paths:
       operationId: approveWithdrawalRequest
       tags: [Assignment]
       summary: Duyệt yêu cầu rút việc
-      description: Quyền WORKSPACE_MANAGER; chỉ task TO_DO/IN_PROGRESS/BLOCKED. Duyệt rút R cuối khi chưa có R Accepted khác trả 422 RESPONSIBILITY_REQUIRED; Manager dùng atomic replacement.
+      description: Quyền WORKSPACE_MANAGER; chỉ task TO_DO/IN_PROGRESS/BLOCKED. Duyệt rút R cuối khi chưa có R Accepted khác trả 422 RESPONSIBILITY_REQUIRED; Manager dùng atomic replacement. expectedVersion là version Withdrawal Request (CWRM-49 #10447).
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -2071,7 +2075,7 @@ paths:
       operationId: rejectWithdrawalRequest
       tags: [Assignment]
       summary: Từ chối yêu cầu rút việc
-      description: Quyền WORKSPACE_MANAGER; ghi decisionReason, actor và thời điểm vào request/audit.
+      description: Quyền WORKSPACE_MANAGER; ghi decisionReason, actor và thời điểm vào request/audit. expectedVersion là version Withdrawal Request (CWRM-49 #10447).
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -2101,7 +2105,7 @@ paths:
       tags: [Assignment]
       summary: Gửi replacement cho assignment
       description: |
-        Quyền WORKSPACE_MANAGER; task TO_DO/IN_PROGRESS/BLOCKED, reason bắt buộc. Tạo replacement PENDING_ACCEPTANCE với replacesAssignmentId; R cũ giữ hiệu lực đến khi người mới Accept. Tối đa một replacement chờ trên mỗi assignment. Accept thay R cũ và kích hoạt mới trong một transaction; decline hoặc Manager hủy giữ R cũ. Pending replacement không chiếm slot. Cạnh tranh trả VERSION_CONFLICT hoặc CAPACITY_EXCEEDED.
+        Quyền WORKSPACE_MANAGER; task TO_DO/IN_PROGRESS/BLOCKED, reason bắt buộc. Tạo replacement PENDING_ACCEPTANCE với replacesAssignmentId; R cũ giữ hiệu lực đến khi người mới Accept. Tối đa một replacement chờ trên mỗi assignment. Accept thay R cũ và kích hoạt mới trong một transaction; decline hoặc Manager hủy giữ R cũ. Pending replacement không chiếm slot. Cạnh tranh trả VERSION_CONFLICT hoặc CAPACITY_EXCEEDED. Quy ước 0.3.7-draft (CWRM-49 #10447): expectedVersion là version Assignment cần thay; không gửi taskRoleId thì kế thừa Task Role của R cũ, gửi null thì bỏ Task Role; không tự chuyển effort, checklist hay confirmation sang R mới.
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -2786,7 +2790,7 @@ components:
       enum: [LOW, MEDIUM, HIGH, CRITICAL]
     Task:
       type: object
-      required: [id, teamId, teamName, milestoneName, title, accountableUserId, accountableUser, status, assignmentMode, openWork, priority, deadlineAt, deadlineType, effortEstimateHours, effortActualHours, unallocatedEffortHours, requiredPeople, progress, version, responsibleUserIds, responsibleUsers, requiredRoleIds, requiredSkillIds, predecessors, successors, openBlockerCount, openBlockerSince, affectedTaskCount, risk, availableActions, myRequestStatus, updatedAt]
+      required: [id, teamId, teamName, milestoneName, title, accountableUserId, accountableUser, status, assignmentMode, openWork, priority, deadlineAt, deadlineType, effortEstimateHours, effortActualHours, unallocatedEffortHours, requiredPeople, progress, version, responsibleUserIds, responsibleUsers, requiredRoleIds, requiredSkillIds, predecessors, successors, openBlockerCount, openBlockerSince, affectedTaskCount, risk, availableActions, myRequestStatus, myPendingWithdrawal, updatedAt]
       properties:
         id: {type: string, format: uuid}
         teamId: {type: string, format: uuid}
@@ -2863,6 +2867,15 @@ components:
           type: string
           nullable: true
           enum: [PENDING, APPROVED, REJECTED, WITHDRAWN, null]
+        myPendingWithdrawal:
+          type: object
+          nullable: true
+          description: Withdrawal Request PENDING của chính caller khi caller là R Accepted còn hiệu lực trên task; Manager và R khác luôn nhận null. GET detail và list cùng trả, không mở rộng ACL. version là version của Withdrawal Request, dùng làm expectedVersion khi cancel (CWRM-49 #10470).
+          required: [id, assignmentId, version]
+          properties:
+            id: {type: string, format: uuid}
+            assignmentId: {type: string, format: uuid}
+            version: {type: integer, minimum: 1}
         version: {type: integer, minimum: 1}
         startedAt: {type: string, format: date-time, nullable: true}
         currentInProgressSince: {type: string, format: date-time, nullable: true}
@@ -2916,6 +2929,7 @@ components:
         risk: {snapshotId: 550e8400-e29b-41d4-a716-446655440051, riskLevel: LOW, evaluatedAt: '2026-11-14T03:00:00Z', ruleVersion: '2.0.0', isCurrent: true, evaluationCoverage: COMPLETE, notEvaluatedCount: 0, triggeredRules: []}
         availableActions: [UPDATE_PROGRESS, SUBMIT_REVIEW, OPEN_AI_CHAT]
         myRequestStatus: null
+        myPendingWithdrawal: null
         version: 4
         currentInProgressSince: '2026-11-13T03:00:00Z'
         lastQualifyingActivityAt: '2026-11-14T02:00:00Z'
@@ -3098,7 +3112,7 @@ components:
         reason: {type: string, nullable: true}
         decisionReasonCode: {type: string, nullable: true, enum: [FILLED, MANAGER_CLOSED, MANAGER_REJECTED, null]}
         decisionReason: {type: string, nullable: true}
-        decidedByUserId: {type: string, format: uuid, nullable: true}
+        decidedByUserId: {type: string, format: uuid, nullable: true, description: 'null khi hệ thống tự reject do FILLED (CWRM-50 #10431); Manager đóng hoặc reject thì là Manager đó.'}
         decidedAt: {type: string, format: date-time, nullable: true}
         withdrawnAt: {type: string, format: date-time, nullable: true}
         createdAt: {type: string, format: date-time}
@@ -3790,7 +3804,7 @@ components:
       properties:
         replacementUserId: {type: string, format: uuid}
         reason: {type: string, minLength: 1}
-        taskRoleId: {type: string, format: uuid, nullable: true}
+        taskRoleId: {type: string, format: uuid, nullable: true, description: 'Bỏ trống thì kế thừa Task Role của R cũ; null thì không đặt Task Role (CWRM-49 #10447).'}
         expectedVersion: {type: integer, minimum: 1}
     WorkUpdate:
       type: object
