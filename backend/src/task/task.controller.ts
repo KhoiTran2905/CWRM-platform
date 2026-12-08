@@ -42,7 +42,7 @@ export class TaskController {
   @ApiOperation({
     operationId: 'listTasks',
     summary:
-      'riskLevel, responsibleUserId, openWorkState chưa hỗ trợ: trả 422 FILTER_NOT_AVAILABLE (P-02).',
+      'riskLevel chưa hỗ trợ: trả 422 FILTER_NOT_AVAILABLE (P-02).',
   })
   @ApiOkResponse({ description: 'TaskPage theo contract' })
   list(
@@ -70,9 +70,10 @@ export class TaskController {
   @ApiOkResponse({ description: 'Task theo contract' })
   get(
     @CurrentWorkspace() access: WorkspaceAccess,
+    @CurrentUser() account: AuthenticatedAccount,
     @Param('taskId') taskId: string,
   ) {
-    return this.tasks.get(taskId, access);
+    return this.tasks.get(taskId, access, account.id);
   }
 
   @Patch(':taskId')

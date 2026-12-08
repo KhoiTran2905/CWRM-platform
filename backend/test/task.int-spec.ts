@@ -145,7 +145,11 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
         affectedTaskCount: 0,
         risk: null,
         myRequestStatus: null,
-        availableActions: ['EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE'],
+        availableActions: [
+          'EDIT_TASK',
+          'UPDATE_REQUIRED_PEOPLE',
+          'CREATE_DIRECT_ASSIGNMENT',
+        ],
         startedAt: null,
         completedAt: null,
       });
@@ -362,11 +366,7 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
           `${base}&status=TO_DO&riskLevel=LOW&responsibleUserId=${manager.id}&openWorkState=OPEN`,
         )
         .expect(422);
-      expect(all.body.error.details.unsupportedFilters).toEqual([
-        'openWorkState',
-        'responsibleUserId',
-        'riskLevel',
-      ]);
+      expect(all.body.error.details.unsupportedFilters).toEqual(['riskLevel']);
     });
 
     it('validation chạy trước 422; người ngoài workspace vẫn nhận 404', async () => {
@@ -667,13 +667,19 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
       // Đếm theo ký tự (code point), không theo đơn vị UTF-16: 10000 emoji là 10000 ký tự.
       const created = await api(app, manager)
         .post('/tasks')
-        .send(taskBody(contentTeam, manager, { description: '😀'.repeat(10000) }))
+        .send(
+          taskBody(contentTeam, manager, { description: '😀'.repeat(10000) }),
+        )
         .expect(201);
       const createTooLong = await api(app, manager)
         .post('/tasks')
-        .send(taskBody(contentTeam, manager, { description: 'a'.repeat(10001) }))
+        .send(
+          taskBody(contentTeam, manager, { description: 'a'.repeat(10001) }),
+        )
         .expect(400);
-      expect(createTooLong.body.error.details.fields).toHaveProperty('description');
+      expect(createTooLong.body.error.details.fields).toHaveProperty(
+        'description',
+      );
       expect(await prisma.task.count()).toBe(1);
 
       const path = `/tasks/${created.body.id}`;
@@ -683,14 +689,18 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
         });
         expect(row).toMatchObject({ deadlineType: 'FLEXIBLE', version: 1 });
         expect(Array.from(row.description ?? '')).toHaveLength(10000);
-        expect(await auditActions(prisma, created.body.id)).toEqual(['TASK_CREATED']);
+        expect(await auditActions(prisma, created.body.id)).toEqual([
+          'TASK_CREATED',
+        ]);
       };
 
       const patchTooLong = await api(app, manager)
         .patch(path)
         .send({ description: 'b'.repeat(10001), expectedVersion: 1 })
         .expect(400);
-      expect(patchTooLong.body.error.details.fields).toHaveProperty('description');
+      expect(patchTooLong.body.error.details.fields).toHaveProperty(
+        'description',
+      );
       await unchanged();
 
       // reason 2001 ký tự sau trim: 400 theo reason, không đổi loại deadline.

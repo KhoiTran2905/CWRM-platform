@@ -1,8 +1,9 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { AuthGuard } from './auth/auth.guard.js';
 import { AiModule } from './ai/ai.module.js';
+import { AssignmentModule } from './assignment/assignment.module.js';
 import { AuditModule } from './audit/audit.service.js';
+import { AuthGuard } from './auth/auth.guard.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CapacityModule } from './capacity/capacity.module.js';
 import { ClockModule } from './common/clock.js';
@@ -25,6 +26,7 @@ import { WorkspacePermissionGuard } from './workspace/workspace-permission.guard
     TeamModule,
     CapacityModule,
     TaskModule,
+    AssignmentModule,
     AiModule,
     HealthModule,
   ],

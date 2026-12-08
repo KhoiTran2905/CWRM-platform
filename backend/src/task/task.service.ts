@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  closeOpenWork,
+  countOccupied,
+} from '../assignment/assignment.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
@@ -16,7 +20,7 @@ import type {
 
 type Db = Prisma.TransactionClient;
 
-const TASK_SELECT = {
+export const TASK_SELECT = {
   id: true,
   teamId: true,
   milestoneId: true,
@@ -53,16 +57,33 @@ const TASK_SELECT = {
   },
   roleRequirements: { select: { roleId: true }, orderBy: { roleId: 'asc' } },
   skillRequirements: { select: { skillId: true }, orderBy: { skillId: 'asc' } },
+  /** Assignment chưa kết thúc: đủ để tính R, occupiedSlots và action của người xem. */
+  assignments: {
+    where: { endedAt: null },
+    select: {
+      id: true,
+      userId: true,
+      status: true,
+      source: true,
+      confirmedAt: true,
+      effortEstimateHours: true,
+      remainingEffortHours: true,
+      user: { select: { displayName: true } },
+      taskRole: { select: { name: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+  /** Request Open Work: đếm Pending cho Manager và lấy request mới nhất của người xem. */
+  openWorkRequests: {
+    select: { requesterUserId: true, status: true },
+    orderBy: { createdAt: 'desc' },
+  },
 } as const;
 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 /** Bộ lọc của GET /tasks cần module chưa triển khai (P-02 của 0.3.4-draft, EST-03). */
-const UNSUPPORTED_FILTERS = [
-  'openWorkState',
-  'responsibleUserId',
-  'riskLevel',
-] as const;
+const UNSUPPORTED_FILTERS = ['riskLevel'] as const;
 
 interface LockedTask {
   id: string;
@@ -113,6 +134,9 @@ export class TaskService {
     }
 
     const where: Prisma.TaskWhereInput = {
+      ...(query.openWorkState
+        ? await this.openWorkStateWhere(access.workspaceId, query.openWorkState)
+        : {}),
       team: {
         workspaceId: access.workspaceId,
         ...(access.role === 'MANAGER'
@@ -125,6 +149,18 @@ export class TaskService {
       ...(query.assignmentMode ? { assignmentMode: query.assignmentMode } : {}),
       ...(query.accountableUserId
         ? { accountableUserId: query.accountableUserId }
+        : {}),
+      // R = assignment ACCEPTED chưa kết thúc, cùng định nghĩa với responsibleUserIds của formatTask.
+      ...(query.responsibleUserId
+        ? {
+            assignments: {
+              some: {
+                userId: query.responsibleUserId,
+                status: 'ACCEPTED',
+                endedAt: null,
+              },
+            },
+          }
         : {}),
       ...(query.deadlineBefore || query.deadlineAfter
         ? {
@@ -152,16 +188,44 @@ export class TaskService {
       page: query.page,
       pageSize: query.pageSize,
       total,
-      items: rows.map((row) => formatTask(row, access.role)),
+      items: rows.map((row) => formatTask(row, access.role, userId)),
     };
   }
 
-  async get(taskId: string, access: WorkspaceAccess) {
+  /**
+   * C50-RV01: cùng định nghĩa openWorkState với formatTask. OPEN và TEMPORARILY_FULL phụ thuộc số đếm assignment
+   * nên lấy id bằng SQL; điều kiện nằm trong where nên lọc trước phân trang.
+   */
+  private async openWorkStateWhere(
+    workspaceId: string,
+    state: string,
+  ): Promise<Prisma.TaskWhereInput> {
+    if (state === 'CLOSED') return { openWorkClosedAt: { not: null } };
+    if (state === 'NOT_OPENED') {
+      return { openWorkOpenedAt: null, openWorkClosedAt: null };
+    }
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT t.id FROM tasks t
+      JOIN teams tm ON tm.id = t.team_id
+      CROSS JOIN LATERAL (
+        SELECT
+          count(*) FILTER (WHERE a.status = 'ACCEPTED' OR (a.status = 'PENDING_ACCEPTANCE' AND a.source = 'DIRECT')) AS occupied,
+          count(*) FILTER (WHERE a.status = 'ACCEPTED') AS accepted
+        FROM assignments a WHERE a.task_id = t.id AND a.ended_at IS NULL
+      ) c
+      WHERE tm.workspace_id = ${workspaceId}::uuid
+        AND t.open_work_opened_at IS NOT NULL AND t.open_work_closed_at IS NULL
+        AND (c.occupied >= t.required_people AND c.accepted < t.required_people)
+          = ${state === 'TEMPORARILY_FULL'}`;
+    return { id: { in: rows.map((row) => row.id) } };
+  }
+
+  async get(taskId: string, access: WorkspaceAccess, userId: string) {
     const row = await this.prisma.task.findUniqueOrThrow({
       where: { id: taskId },
       select: TASK_SELECT,
     });
-    return formatTask(row, access.role);
+    return formatTask(row, access.role, userId);
   }
 
   /**
@@ -216,7 +280,12 @@ export class TaskService {
       );
       if (input.milestoneId !== undefined) {
         const milestones = await lockMilestones(tx, [input.milestoneId]);
-        assertMilestone(milestones, workspaceId, input.teamId, input.milestoneId);
+        assertMilestone(
+          milestones,
+          workspaceId,
+          input.teamId,
+          input.milestoneId,
+        );
         assertMilestoneOpen(milestones, [input.milestoneId]);
       }
       const roleIds = input.requiredRoleIds ?? [];
@@ -259,7 +328,7 @@ export class TaskService {
         after: auditSnapshot(task),
         at: now,
       });
-      return formatTask(task, 'MANAGER');
+      return formatTask(task, 'MANAGER', actorUserId);
     });
   }
 
@@ -327,7 +396,8 @@ export class TaskService {
           fields: { reason: [message] },
         });
       }
-      if (changed.length === 0) return formatTask(current, access.role);
+      if (changed.length === 0)
+        return formatTask(current, access.role, actorUserId);
 
       const now = this.clock.now();
       const has = (field: PatchableField) => changed.includes(field);
@@ -387,13 +457,13 @@ export class TaskService {
         reason: input.reason ?? null,
         at: now,
       });
-      return formatTask(updated, access.role);
+      return formatTask(updated, access.role, actorUserId);
     });
   }
 
   /**
-   * Chưa có assignment (WP-024A/B) nên chưa có chỗ Accepted hay Direct Pending nào để chặn giảm;
-   * guard đó thêm cùng module assignment.
+   * C34-06.5: không giảm dưới occupiedSlots (R Accepted + Direct Pending). Task đã khóa FOR UPDATE và mọi thao tác
+   * assignment cũng khóa task trước, nên số đếm không đổi tới lúc ghi.
    */
   updateRequiredPeople(
     taskId: string,
@@ -412,9 +482,29 @@ export class TaskService {
         select: TASK_SELECT,
       });
       if (current.requiredPeople === input.requiredPeople) {
-        return formatTask(current, access.role);
+        return formatTask(current, access.role, actorUserId);
+      }
+      const occupiedSlots = countOccupied(current.assignments);
+      if (input.requiredPeople < occupiedSlots) {
+        throw new ApiException(
+          'CAPACITY_EXCEEDED',
+          409,
+          'requiredPeople không được nhỏ hơn số chỗ đang giữ (R Accepted và Direct Pending).',
+          { occupiedSlots, requiredPeople: input.requiredPeople },
+        );
       }
       const now = this.clock.now();
+      const accepted = current.assignments.filter(
+        (a) => a.status === 'ACCEPTED',
+      ).length;
+      // C50-RV02: giảm xuống bằng số R thì đóng FILLED và reject Pending như khi duyệt đủ người; đã đóng thì không mở lại.
+      if (
+        current.openWorkOpenedAt &&
+        !current.openWorkClosedAt &&
+        accepted >= input.requiredPeople
+      ) {
+        await closeOpenWork(tx, taskId, 'FILLED', null, now);
+      }
       const updated = await tx.task.update({
         where: { id: taskId },
         data: {
@@ -439,7 +529,7 @@ export class TaskService {
         },
         at: now,
       });
-      return formatTask(updated, access.role);
+      return formatTask(updated, access.role, actorUserId);
     });
   }
 }
@@ -671,17 +761,87 @@ function auditSnapshot(row: TaskRow): Record<string, unknown> {
 
 /**
  * Task theo schema Task của contract. Phần thuộc module chưa triển khai trả đúng hiện trạng, không bịa:
- * chưa có assignment nên không có R, chỗ giữ hay request; chưa có dependency, blocker, RACI contact hay risk snapshot.
+ * chưa có dependency, blocker, RACI contact hay risk snapshot.
  * availableActions chỉ gồm action đã có endpoint.
  */
-export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
+export function formatTask(
+  row: TaskRow,
+  viewerRole: 'MANAGER' | 'MEMBER',
+  viewerUserId: string,
+) {
   const isManager = viewerRole === 'MANAGER';
   const estimate = toNumber(row.effortEstimateHours);
+  const responsible = row.assignments.filter((a) => a.status === 'ACCEPTED');
+  const occupiedSlots = countOccupied(row.assignments);
+  const allocated = responsible.reduce(
+    (sum, a) => sum + (toNumber(a.effortEstimateHours) ?? 0),
+    0,
+  );
+  const assignable = ['TO_DO', 'IN_PROGRESS', 'BLOCKED'].includes(row.status);
+  const pendingRequests = row.openWorkRequests.filter(
+    (r) => r.status === 'PENDING',
+  );
+  const myRequestStatus =
+    row.openWorkRequests.find((r) => r.requesterUserId === viewerUserId)
+      ?.status ?? null;
+  // TEMPORARILY_FULL: đăng ký vẫn mở nhưng Direct Pending đang giữ hết chỗ còn thiếu.
   const openWorkState = row.openWorkClosedAt
     ? 'CLOSED'
-    : row.openWorkOpenedAt
-      ? 'OPEN'
-      : 'NOT_OPENED';
+    : !row.openWorkOpenedAt
+      ? 'NOT_OPENED'
+      : occupiedSlots >= row.requiredPeople &&
+          responsible.length < row.requiredPeople
+        ? 'TEMPORARILY_FULL'
+        : 'OPEN';
+  const openWorkActive =
+    openWorkState === 'OPEN' || openWorkState === 'TEMPORARILY_FULL';
+  const applyStatus = row.status === 'TO_DO' || row.status === 'IN_PROGRESS';
+  const availableActions: string[] = [];
+  if (isManager && row.status !== 'DONE') {
+    availableActions.push('EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE');
+  }
+  if (isManager && assignable && occupiedSlots < row.requiredPeople) {
+    availableActions.push('CREATE_DIRECT_ASSIGNMENT');
+  }
+  if (isManager && assignable && row.assignments.length > 0) {
+    availableActions.push('END_ASSIGNMENT', 'UPDATE_TASK_ROLE');
+  }
+  if (
+    assignable &&
+    row.assignments.some(
+      (a) => a.userId === viewerUserId && a.status === 'PENDING_ACCEPTANCE',
+    )
+  ) {
+    availableActions.push('RESPOND_TO_ASSIGNMENT');
+  }
+  if (
+    isManager &&
+    row.assignmentMode === 'OPEN_WORK' &&
+    applyStatus &&
+    !openWorkActive &&
+    responsible.length < row.requiredPeople
+  ) {
+    availableActions.push('OPEN_OPEN_WORK');
+  }
+  if (isManager && openWorkActive) availableActions.push('CLOSE_OPEN_WORK');
+  if (isManager && pendingRequests.length > 0) {
+    availableActions.push(
+      'APPROVE_OPEN_WORK_REQUEST',
+      'REJECT_OPEN_WORK_REQUEST',
+    );
+  }
+  if (
+    !isManager &&
+    openWorkState === 'OPEN' &&
+    applyStatus &&
+    myRequestStatus !== 'PENDING' &&
+    !responsible.some((a) => a.userId === viewerUserId)
+  ) {
+    availableActions.push('REQUEST_OPEN_WORK');
+  }
+  if (myRequestStatus === 'PENDING') {
+    availableActions.push('WITHDRAW_OPEN_WORK_REQUEST');
+  }
   return {
     id: row.id,
     teamId: row.teamId,
@@ -695,8 +855,16 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
       userId: row.accountableUserId,
       displayName: row.accountableMembership.user.displayName,
     },
-    responsibleUserIds: [] as string[],
-    responsibleUsers: [] as unknown[],
+    responsibleUserIds: responsible.map((a) => a.userId),
+    responsibleUsers: responsible.map((a) => ({
+      assignmentId: a.id,
+      userId: a.userId,
+      displayName: a.user.displayName,
+      taskRoleName: a.taskRole?.name ?? null,
+      confirmedAt: a.confirmedAt?.toISOString() ?? null,
+      effortEstimateHours: toNumber(a.effortEstimateHours),
+      remainingEffortHours: toNumber(a.remainingEffortHours),
+    })),
     consultantUserIds: [] as string[],
     informedUserIds: [] as string[],
     requiredRoleIds: row.roleRequirements.map((item) => item.roleId),
@@ -708,19 +876,20 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
     openWork: {
       state: openWorkState,
       closedReason: row.openWorkClosedReason,
-      acceptedCount: 0,
-      occupiedSlots: 0,
+      acceptedCount: responsible.length,
+      occupiedSlots,
       requiredPeople: row.requiredPeople,
-      pendingRequestCount: isManager ? 0 : null,
+      pendingRequestCount: isManager ? pendingRequests.length : null,
     },
     priority: row.priority,
     deadlineAt: row.deadlineAt.toISOString(),
     deadlineType: row.deadlineType,
     effortEstimateHours: estimate,
     effortActualHours: toNumber(row.effortActualHours),
-    unallocatedEffortHours: estimate,
+    unallocatedEffortHours:
+      estimate === null ? null : Math.max(0, estimate - allocated),
     requiredPeople: row.requiredPeople,
-    occupiedSlots: 0,
+    occupiedSlots,
     progress: row.progress,
     resultText: row.resultText,
     resultUrl: row.resultUrl,
@@ -728,11 +897,8 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
     openBlockerSince: null,
     affectedTaskCount: 0,
     risk: null,
-    availableActions:
-      isManager && row.status !== 'DONE'
-        ? ['EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE']
-        : [],
-    myRequestStatus: null,
+    availableActions,
+    myRequestStatus,
     version: row.version,
     startedAt: row.startedAt?.toISOString() ?? null,
     currentInProgressSince: row.currentInProgressSince?.toISOString() ?? null,

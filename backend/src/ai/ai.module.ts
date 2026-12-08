@@ -1,8 +1,9 @@
 import { Module } from '@nestjs/common';
+import { AssignmentModule } from '../assignment/assignment.module.js';
+import { AssignmentService } from '../assignment/assignment.service.js';
 import {
   AI_ASSIGNMENT_ACCESS,
   AI_CONTEXT,
-  type AiAssignmentAccessPort,
   type AiContextPort,
 } from './ai-context.port.js';
 import { AiController } from './ai.controller.js';
@@ -11,17 +12,16 @@ import { AiRetentionService } from './ai-retention.service.js';
 import { AiService } from './ai.service.js';
 
 @Module({
+  imports: [AssignmentModule],
   controllers: [AiController],
   providers: [
     AiService,
     AiRetentionService,
-    // CWRM-44 and CWRM-53 supply the database-backed ports.
     {
       provide: AI_ASSIGNMENT_ACCESS,
-      useValue: {
-        isActiveResponsible: async () => false,
-      } satisfies AiAssignmentAccessPort,
+      useExisting: AssignmentService,
     },
+    // Risk Context remains unavailable until CWRM-53 supplies the adapter.
     {
       provide: AI_CONTEXT,
       useValue: {
