@@ -4,6 +4,10 @@ import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
 import { pageArgs, type PageQuery } from '../common/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import {
+  lockLeavingTasks,
+  releaseLeavingAssignments,
+} from '../assignment/assignment.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   formatMembership,
@@ -96,6 +100,9 @@ export class MemberService {
     },
   ) {
     return this.prisma.$transaction(async (tx) => {
+      if (change.status === 'INACTIVE') {
+        await lockLeavingTasks(tx, { workspaceId, userId });
+      }
       const locked = await tx.$queryRaw<LockedMembership[]>`
         SELECT id, user_id, role::text AS role, status::text AS status
         FROM workspace_memberships
@@ -131,6 +138,16 @@ export class MemberService {
       }
 
       const now = this.clock.now();
+      if (target.status === 'ACTIVE' && nextStatus === 'INACTIVE') {
+        await releaseLeavingAssignments(
+          tx,
+          this.audit,
+          { workspaceId, userId },
+          actorUserId,
+          change.reason ?? 'Thành viên rời workspace.',
+          now,
+        );
+      }
       await tx.workspaceMembership.update({
         where: { id: target.id },
         data: { role: nextRole, status: nextStatus, updatedAt: now },

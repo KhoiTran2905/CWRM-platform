@@ -73,7 +73,7 @@ export const TASK_SELECT = {
       taskRole: { select: { name: true } },
       withdrawalRequests: {
         where: { status: 'PENDING' },
-        select: { id: true },
+        select: { id: true, version: true },
       },
     },
     orderBy: { createdAt: 'asc' },
@@ -933,6 +933,14 @@ export function formatTask(
     risk: null,
     availableActions,
     myRequestStatus,
+    // C49-RV02: chỉ withdrawal PENDING của chính người xem, đủ để gọi cancel sau khi tải lại trang.
+    myPendingWithdrawal: mine?.withdrawalRequests[0]
+      ? {
+          id: mine.withdrawalRequests[0].id,
+          assignmentId: mine.id,
+          version: mine.withdrawalRequests[0].version,
+        }
+      : null,
     version: row.version,
     startedAt: row.startedAt?.toISOString() ?? null,
     currentInProgressSince: row.currentInProgressSince?.toISOString() ?? null,

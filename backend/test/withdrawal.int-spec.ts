@@ -411,4 +411,194 @@ describe('WP-024B · Withdrawal và replacement với PostgreSQL', () => {
       .expect(409);
     expect(second.body.error.code).toBe('UNIQUE_CONFLICT');
   });
+
+  describe('Guard R khi rời team/workspace (C49-RV01)', () => {
+    const responsible = async (taskId: string) =>
+      (
+        await prisma.assignment.findMany({
+          where: { taskId, status: 'ACCEPTED', endedAt: null },
+          select: { userId: true },
+        })
+      ).map((row) => row.userId);
+
+    it('R cuối: gỡ khỏi team, gỡ khỏi workspace và chuyển INACTIVE đều trả 422, không đổi gì', async () => {
+      const { manager, alice, workspaceId, taskId } = await setup(1, ['alice']);
+      const teamId = (
+        await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
+      ).teamId;
+      const attempts = [
+        api(app, manager).delete(`/teams/${teamId}/members/${alice.id}`),
+        api(app, manager).delete(
+          `/workspaces/${workspaceId}/members/${alice.id}`,
+        ),
+        api(app, manager)
+          .patch(`/workspaces/${workspaceId}/members/${alice.id}`)
+          .send({ status: 'INACTIVE', reason: 'Nghỉ' }),
+      ];
+      for (const attempt of attempts) {
+        const res = await attempt.expect(422);
+        expect(res.body.error).toMatchObject({
+          code: 'RESPONSIBILITY_REQUIRED',
+          details: { lastResponsibleTaskIds: [taskId] },
+        });
+      }
+      expect(await responsible(taskId)).toEqual([alice.id]);
+      const membership = await prisma.teamMembership.findFirstOrThrow({
+        where: { teamId, userId: alice.id },
+      });
+      expect(membership.status).toBe('ACTIVE');
+    });
+
+    it('còn R khác: gỡ khỏi team kết thúc R và hủy đề nghị chờ của người đó, đóng withdrawal PENDING, ghi audit', async () => {
+      const { manager, alice, bob, dave, taskId, r } = await setup(3, [
+        'alice',
+        'bob',
+      ]);
+      const teamId = (
+        await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
+      ).teamId;
+      const request = (await withdraw(alice, r.alice)).body;
+      const [offer] = (
+        await api(app, manager)
+          .post(`/tasks/${taskId}/direct-assignments`)
+          .send({
+            userIds: [dave.id],
+            expectedVersion: (await task(manager, taskId)).version,
+          })
+          .expect(201)
+      ).body;
+      await api(app, manager)
+        .delete(`/teams/${teamId}/members/${alice.id}`)
+        .expect(204);
+      await api(app, manager)
+        .delete(`/teams/${teamId}/members/${dave.id}`)
+        .expect(204);
+      expect(await responsible(taskId)).toEqual([bob.id]);
+      expect(
+        await prisma.assignment.findUniqueOrThrow({
+          where: { id: r.alice.id },
+        }),
+      ).toMatchObject({
+        endedReason: 'ENDED_BY_MANAGER',
+        endedByUserId: manager.id,
+      });
+      expect(
+        await prisma.assignment.findUniqueOrThrow({ where: { id: offer.id } }),
+      ).toMatchObject({ endedReason: 'CANCELLED_BY_MANAGER' });
+      expect(
+        await prisma.withdrawalRequest.findUniqueOrThrow({
+          where: { id: request.id },
+        }),
+      ).toMatchObject({ status: 'APPROVED', decidedByUserId: manager.id });
+      const log = await prisma.auditLog.findFirstOrThrow({
+        where: { objectId: r.alice.id, action: 'ASSIGNMENT_ENDED' },
+      });
+      expect(log.reason).toBe('Thành viên bị gỡ khỏi team.');
+    });
+
+    it('rời workspace khi còn R khác thì kết thúc R; task REVIEW trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW', async () => {
+      const { manager, alice, bob, workspaceId, taskId } = await setup(2, [
+        'alice',
+        'bob',
+      ]);
+      await prisma.task.update({
+        where: { id: taskId },
+        data: { status: 'REVIEW', currentReviewSince: new Date() },
+      });
+      const review = await api(app, manager)
+        .delete(`/workspaces/${workspaceId}/members/${alice.id}`)
+        .expect(422);
+      expect(review.body.error).toMatchObject({
+        code: 'ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW',
+        details: { taskIds: [taskId] },
+      });
+      await prisma.task.update({
+        where: { id: taskId },
+        data: { status: 'TO_DO', currentReviewSince: null },
+      });
+      await api(app, manager)
+        .delete(`/workspaces/${workspaceId}/members/${alice.id}`)
+        .expect(204);
+      expect(await responsible(taskId)).toEqual([bob.id]);
+    });
+
+    it('gỡ khỏi team đồng thời với duyệt rút của R còn lại: task luôn còn đúng một R', async () => {
+      const { manager, alice, bob, taskId, r } = await setup(2, [
+        'alice',
+        'bob',
+      ]);
+      const teamId = (
+        await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
+      ).teamId;
+      const request = (await withdraw(bob, r.bob)).body;
+      const results = await Promise.all([
+        api(app, manager).delete(`/teams/${teamId}/members/${alice.id}`),
+        api(app, manager)
+          .post(`/withdrawal-requests/${request.id}/approve`)
+          .send({ expectedVersion: 1 }),
+      ]);
+      expect(results.filter((res) => res.status < 300)).toHaveLength(1);
+      expect(results.filter((res) => res.status === 422)).toHaveLength(1);
+      expect(await responsible(taskId)).toHaveLength(1);
+    });
+  });
+
+  describe('Accept replacement cạnh tranh', () => {
+    it('Accept replacement đồng thời với duyệt rút R cuối: không mất R, không vượt requiredPeople', async () => {
+      const { manager, alice, bob, taskId, r } = await setup(1, ['alice']);
+      const request = (await withdraw(alice, r.alice)).body;
+      const forBob = (await replace(manager, r.alice, bob.id)).body;
+      await Promise.all([
+        api(app, bob)
+          .post(`/assignments/${forBob.id}/respond`)
+          .send({ response: 'ACCEPTED', expectedVersion: 1 }),
+        api(app, manager)
+          .post(`/withdrawal-requests/${request.id}/approve`)
+          .send({ expectedVersion: 1 }),
+      ]);
+      const rs = await prisma.assignment.findMany({
+        where: { taskId, status: 'ACCEPTED', endedAt: null },
+      });
+      expect(rs.map((a) => a.userId)).toEqual([bob.id]);
+    });
+
+    it('Accept replacement đồng thời với Manager kết thúc R cũ: số R không vượt requiredPeople', async () => {
+      const { manager, dave, taskId, r } = await setup(2, ['alice', 'bob']);
+      const forDave = (await replace(manager, r.alice, dave.id)).body;
+      await Promise.all([
+        api(app, dave)
+          .post(`/assignments/${forDave.id}/respond`)
+          .send({ response: 'ACCEPTED', expectedVersion: 1 }),
+        api(app, manager)
+          .post(`/assignments/${r.alice.id}/manager-end`)
+          .send({ reason: 'Chuyển việc', expectedVersion: r.alice.version }),
+      ]);
+      const count = await prisma.assignment.count({
+        where: { taskId, status: 'ACCEPTED', endedAt: null },
+      });
+      expect(count).toBe(2);
+    });
+  });
+
+  it('myPendingWithdrawal chỉ trả cho chính người xin rút (C49-RV02)', async () => {
+    const { manager, alice, bob, workspaceId, taskId, r } = await setup(2, [
+      'alice',
+      'bob',
+    ]);
+    expect((await task(alice, taskId)).myPendingWithdrawal).toBeNull();
+    const request = (await withdraw(alice, r.alice)).body;
+    expect((await task(alice, taskId)).myPendingWithdrawal).toEqual({
+      id: request.id,
+      assignmentId: r.alice.id,
+      version: 1,
+    });
+    expect((await task(bob, taskId)).myPendingWithdrawal).toBeNull();
+    expect((await task(manager, taskId)).myPendingWithdrawal).toBeNull();
+    const list = await api(app, alice)
+      .get(`/tasks?workspaceId=${workspaceId}`)
+      .expect(200);
+    expect(list.body.items[0].myPendingWithdrawal).toMatchObject({
+      id: request.id,
+    });
+  });
 });

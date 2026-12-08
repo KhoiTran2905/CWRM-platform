@@ -7,6 +7,10 @@ import { versionConflict } from '../common/errors/version-conflict.js';
 import { pageArgs, type PageQuery } from '../common/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  lockLeavingTasks,
+  releaseLeavingAssignments,
+} from '../assignment/assignment.service.js';
 import type { WorkspaceAccess } from '../workspace/workspace.decorators.js';
 
 type Db = Prisma.TransactionClient;
@@ -233,9 +237,19 @@ export class TeamService {
     }
   }
 
-  /** Gỡ khỏi team: membership chuyển INACTIVE, giữ lịch sử. Không gỡ người đang là A của task chưa DONE trong team. */
-  removeMember(teamId: string, actorUserId: string, userId: string) {
+  /**
+   * Gỡ khỏi team: membership chuyển INACTIVE, giữ lịch sử. Không gỡ người đang là A của task chưa DONE trong team,
+   * không làm task mất R Accepted cuối; assignment còn hiệu lực của người bị gỡ trong team kết thúc cùng transaction.
+   */
+  removeMember(
+    access: WorkspaceAccess,
+    teamId: string,
+    actorUserId: string,
+    userId: string,
+  ) {
+    const scope = { workspaceId: access.workspaceId, teamId, userId };
     return this.prisma.$transaction(async (tx) => {
+      await lockLeavingTasks(tx, scope);
       const existing = await lockActiveTeamMembership(tx, teamId, userId);
       const openAccountableTasks = await tx.task.count({
         where: { teamId, accountableUserId: userId, status: { not: 'DONE' } },
@@ -249,6 +263,14 @@ export class TeamService {
         );
       }
       const now = this.clock.now();
+      await releaseLeavingAssignments(
+        tx,
+        this.audit,
+        scope,
+        actorUserId,
+        'Thành viên bị gỡ khỏi team.',
+        now,
+      );
       await tx.teamMembership.update({
         where: { id: existing.id },
         data: { status: 'INACTIVE', version: { increment: 1 }, updatedAt: now },

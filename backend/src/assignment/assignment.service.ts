@@ -626,6 +626,128 @@ export async function activeAssignments(tx: Db, taskId: string) {
     FROM assignments WHERE task_id = ${taskId}::uuid AND ended_at IS NULL`;
 }
 
+/** Phạm vi một người rời đi: cả workspace, hoặc chỉ một team trong workspace. */
+export interface LeaveScope {
+  workspaceId: string;
+  userId: string;
+  teamId?: string;
+}
+
+interface LeavingAssignment {
+  id: string;
+  task_id: string;
+  status: string;
+  task_status: string;
+  version: number;
+}
+
+async function leavingAssignments(tx: Db, scope: LeaveScope) {
+  return tx.$queryRaw<LeavingAssignment[]>`
+    SELECT a.id, a.task_id, a.status::text AS status, t.status::text AS task_status, a.version
+    FROM assignments a
+    JOIN tasks t ON t.id = a.task_id
+    JOIN teams tm ON tm.id = t.team_id
+    WHERE a.user_id = ${scope.userId}::uuid AND a.ended_at IS NULL AND t.status <> 'DONE'
+      AND tm.workspace_id = ${scope.workspaceId}::uuid
+      AND (${scope.teamId ?? null}::uuid IS NULL OR t.team_id = ${scope.teamId ?? null}::uuid)
+    ORDER BY a.id`;
+}
+
+/**
+ * Bước 1 của guard R khi rời team/workspace (C49-RV01): khóa các task người đó đang có assignment, theo thứ tự id,
+ * TRƯỚC khi khóa membership. Thao tác assignment khóa task rồi mới khóa membership FOR SHARE, nên giữ cùng thứ tự
+ * để không deadlock; sau khi khóa membership, không ai giao thêm được cho người này.
+ */
+export async function lockLeavingTasks(tx: Db, scope: LeaveScope) {
+  const taskIds = [
+    ...new Set((await leavingAssignments(tx, scope)).map((row) => row.task_id)),
+  ].sort();
+  if (taskIds.length === 0) return;
+  await tx.$queryRaw`
+    SELECT id FROM tasks WHERE id = ANY(${taskIds}::uuid[]) ORDER BY id FOR UPDATE`;
+}
+
+/**
+ * Bước 2, gọi sau khi đã khóa membership: không để task chưa DONE mất R Accepted cuối (422 RESPONSIBILITY_REQUIRED
+ * kèm lastResponsibleTaskIds), không đổi assignment của task REVIEW. Qua guard thì kết thúc assignment còn hiệu lực
+ * của người rời (R → ENDED_BY_MANAGER, đề nghị chờ → CANCELLED_BY_MANAGER), giữ lịch sử và audit.
+ */
+export async function releaseLeavingAssignments(
+  tx: Db,
+  audit: AuditService,
+  scope: LeaveScope,
+  actorUserId: string,
+  reason: string,
+  now: Date,
+) {
+  // shortcut: task có assignment mới commit giữa bước 1 và bước 2 được khóa muộn ở đây; hiếm, Postgres tự gỡ deadlock nếu có.
+  await lockLeavingTasks(tx, scope);
+  const rows = await leavingAssignments(tx, scope);
+  if (rows.length === 0) return;
+  const inReview = [
+    ...new Set(
+      rows
+        .filter((row) => row.task_status === 'REVIEW')
+        .map((row) => row.task_id),
+    ),
+  ];
+  if (inReview.length > 0) {
+    throw new ApiException(
+      'ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW',
+      422,
+      'Thành viên đang có assignment ở task đang REVIEW; hãy chờ review xong.',
+      { taskIds: inReview.sort() },
+    );
+  }
+  const lastResponsibleTaskIds: string[] = [];
+  for (const row of rows.filter((r) => r.status === 'ACCEPTED')) {
+    const others = (await activeAssignments(tx, row.task_id)).some(
+      (a) => a.status === 'ACCEPTED' && a.id !== row.id,
+    );
+    if (!others) lastResponsibleTaskIds.push(row.task_id);
+  }
+  if (lastResponsibleTaskIds.length > 0) {
+    throw new ApiException(
+      'RESPONSIBILITY_REQUIRED',
+      422,
+      'Thành viên đang là R Accepted cuối của task chưa hoàn thành; hãy dùng replacement trước.',
+      { lastResponsibleTaskIds: lastResponsibleTaskIds.sort() },
+    );
+  }
+  for (const row of rows) {
+    const endedReason =
+      row.status === 'ACCEPTED' ? 'ENDED_BY_MANAGER' : 'CANCELLED_BY_MANAGER';
+    const ended = await tx.assignment.update({
+      where: { id: row.id },
+      data: {
+        endedAt: now,
+        endedByUserId: actorUserId,
+        endedReason,
+        version: { increment: 1 },
+        updatedAt: now,
+      },
+      select: ASSIGNMENT_SELECT,
+    });
+    await audit.append(tx, {
+      actorUserId,
+      objectType: 'ASSIGNMENT',
+      objectId: row.id,
+      action:
+        endedReason === 'ENDED_BY_MANAGER'
+          ? 'ASSIGNMENT_ENDED'
+          : 'ASSIGNMENT_CANCELLED',
+      before: { status: row.status, version: row.version },
+      after: auditView(ended),
+      reason,
+      at: now,
+    });
+    await settleWithdrawal(tx, audit, row.id, actorUserId, now);
+  }
+  for (const taskId of new Set(rows.map((row) => row.task_id))) {
+    await bumpTask(tx, taskId, now);
+  }
+}
+
 /** Không kết thúc R cuối khi task chưa có R Accepted khác; người dùng phải đi qua replacement. */
 export async function assertOtherResponsible(
   tx: Db,
