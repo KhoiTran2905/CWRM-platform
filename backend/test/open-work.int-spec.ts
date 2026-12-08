@@ -132,7 +132,10 @@ describe('WP-025 · Open Work API với PostgreSQL', () => {
     const memberView = await api(app, alice)
       .get(`/tasks/${taskId}`)
       .expect(200);
-    expect(memberView.body.availableActions).toEqual(['REQUEST_OPEN_WORK']);
+    expect(memberView.body.availableActions).toEqual([
+      'REQUEST_OPEN_WORK',
+      'CREATE_COMMENT',
+    ]);
   });
 
   it('Apply: chưa mở trả 422 OPEN_WORK_CLOSED; Pending không giữ slot; trùng trả 409; Role không chặn', async () => {
@@ -179,7 +182,7 @@ describe('WP-025 · Open Work API với PostgreSQL', () => {
     const aliceView = await api(app, alice).get(`/tasks/${taskId}`).expect(200);
     expect(aliceView.body).toMatchObject({
       myRequestStatus: 'PENDING',
-      availableActions: ['WITHDRAW_OPEN_WORK_REQUEST'],
+      availableActions: ['WITHDRAW_OPEN_WORK_REQUEST', 'CREATE_COMMENT'],
       openWork: { pendingRequestCount: null },
     });
   });

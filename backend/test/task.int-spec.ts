@@ -151,6 +151,9 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
           'CREATE_DIRECT_ASSIGNMENT',
           'TRANSFER_ACCOUNTABILITY',
           'UPDATE_RACI_CONTACTS',
+          'CREATE_WORK_UPDATE',
+          'CREATE_COMMENT',
+          'ADD_DEPENDENCY',
         ],
         startedAt: null,
         completedAt: null,
@@ -303,7 +306,7 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
       });
       expect(memberList.body.items[0]).toMatchObject({
         id: mine.id,
-        availableActions: [],
+        availableActions: ['CREATE_COMMENT'],
         openWork: { pendingRequestCount: null },
       });
 
