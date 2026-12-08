@@ -6,6 +6,11 @@ export function isUniqueViolation(error: unknown): boolean {
   return prismaCode(error) === 'P2002';
 }
 
+/** P2034: Postgres báo deadlock (40P01) hoặc write conflict; chạy lại transaction là an toàn. */
+export function isTransactionConflict(error: unknown): boolean {
+  return prismaCode(error) === 'P2034';
+}
+
 export function isForeignKeyViolation(error: unknown): boolean {
   return prismaCode(error) === 'P2003';
 }
