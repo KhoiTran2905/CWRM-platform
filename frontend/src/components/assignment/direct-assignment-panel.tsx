@@ -179,6 +179,12 @@ export function DirectAssignmentPanel({
     void loadAssignments();
   }, [task.version, loadAssignments]);
 
+  useEffect(() => {
+    const onChange = () => { void loadAssignments(); };
+    window.addEventListener("cwrm:assignments-changed", onChange);
+    return () => window.removeEventListener("cwrm:assignments-changed", onChange);
+  }, [loadAssignments]);
+
   const reloadAssignments = useCallback(() => {
     setLoading(true);
     void loadAssignments().then(() => startRefresh(() => router.refresh()));
