@@ -121,13 +121,6 @@ export default async function OpenWorkPage({ searchParams }: {
               </span>
             </div>
           ) : null}
-          {isManager && managerError ? (
-            <div className="task-alert task-alert-warning" role="alert">
-              <span>
-                Chưa tải được hàng chờ duyệt của workspace: {managerError.message}
-              </span>
-            </div>
-          ) : null}
           <form action="/open-work" method="get" className="button-row" style={{ marginBottom: 16 }}>
             <label className="field">Trạng thái nhận việc<select name="state" defaultValue={state ?? ""}>
               <option value="">Tất cả trạng thái</option><option value="NOT_OPENED">Chưa mở đăng ký</option>
@@ -142,7 +135,8 @@ export default async function OpenWorkPage({ searchParams }: {
           <OpenWorkBoard
             tasks={tasks}
             myRequests={myRequests}
-            managerRequests={managerRequests}
+            managerRequests={managerError ? null : managerRequests}
+            managerError={managerError?.message}
             isManager={isManager}
             roles={options.roles}
             skills={options.skills}

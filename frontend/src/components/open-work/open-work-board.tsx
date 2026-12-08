@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RequestListRetry } from "./request-list-retry";
 import { Clock, Inbox, Users } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDateTimeVn } from "@/components/task/task-format";
@@ -13,7 +14,8 @@ interface LabelOption {
 export interface OpenWorkBoardProps {
   tasks: Task[];
   myRequests: OpenWorkRequest[];
-  managerRequests: OpenWorkRequest[];
+  managerRequests: OpenWorkRequest[] | null;
+  managerError?: string;
   isManager: boolean;
   roles: LabelOption[];
   skills: LabelOption[];
@@ -107,11 +109,12 @@ export function OpenWorkBoard({
   tasks,
   myRequests,
   managerRequests,
+  managerError,
   isManager,
   roles,
   skills,
 }: OpenWorkBoardProps) {
-  const pendingQueue = managerRequests
+  const pendingQueue = (managerRequests ?? [])
     .filter((request) => request.status === "PENDING")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
@@ -139,10 +142,10 @@ export function OpenWorkBoard({
               const status = latestStatus(task, myRequests);
               const pendingCount = isManager
                 ? openWork?.pendingRequestCount ??
-                  managerRequests.filter(
+                  managerRequests?.filter(
                     (request) =>
                       request.taskId === task.id && request.status === "PENDING",
-                  ).length
+                  ).length ?? null
                 : null;
               const roleNames = resolveNames(task.requiredRoleIds, roles);
               const skillNames = resolveNames(task.requiredSkillIds, skills);
@@ -240,10 +243,10 @@ export function OpenWorkBoard({
               <p className="eyebrow">HÀNG CHỜ DUYỆT</p>
               <h2 id="pending-queue-heading">Yêu cầu nhận việc đang chờ</h2>
             </div>
-            <span className="count-label">{pendingQueue.length} yêu cầu</span>
+            {managerRequests !== null && <span className="count-label">{pendingQueue.length} yêu cầu</span>}
           </div>
 
-          {pendingQueue.length === 0 ? (
+          {managerRequests === null ? <RequestListRetry message={managerError ?? "Chưa tải được hàng chờ duyệt. Vui lòng thử lại."} /> : pendingQueue.length === 0 ? (
             <p className="helper-note" style={{ margin: 0 }}>
               <Users size={14} style={{ display: "inline", marginRight: 6 }} />
               Không có yêu cầu nhận việc nào đang chờ duyệt.

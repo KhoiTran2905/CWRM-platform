@@ -106,3 +106,13 @@ export function withdrawalPayload(
   }
   return result;
 }
+
+export interface PendingWithdrawal { id: string; assignmentId: string; version: number }
+export function pendingWithdrawalMetadata(value: unknown): PendingWithdrawal | null {
+  if (value === null || value === undefined) return null;
+  const b = value as Partial<PendingWithdrawal>;
+  const uuid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+  if (!b || typeof b !== "object" || Array.isArray(b) || !uuid(b.id) || !uuid(b.assignmentId) || !Number.isSafeInteger(b.version) || Number(b.version) < 1)
+    throw new TaskApiError(502, "INVALID_API_RESPONSE", "Không đọc được yêu cầu xin rút mới nhất. Vui lòng tải lại.");
+  return { id: b.id!, assignmentId: b.assignmentId!, version: b.version! };
+}

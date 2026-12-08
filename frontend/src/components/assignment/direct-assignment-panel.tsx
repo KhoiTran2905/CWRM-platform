@@ -3,6 +3,7 @@
 import { collectComplete, type CollectedItems } from "@/lib/assignment/pagination";
 
 import Link from "next/link";
+import { isAccessLoss } from "@/lib/assignment/access-loss";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { StatusBadge } from "@/components/status-badge";
@@ -141,7 +142,8 @@ export function DirectAssignmentPanel({
       setLoadError(null);
     } catch (error) {
       if (sequence !== loadSequence.current) return;
-      setLoadError(toAssignmentErrorInfo(error));
+      const info = toAssignmentErrorInfo(error); setLoadError(info);
+      if (isAccessLoss(info)) setPageData(null);
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
@@ -160,7 +162,8 @@ export function DirectAssignmentPanel({
       })
       .catch((error) => {
         if (!active || sequence !== loadSequence.current) return;
-        setLoadError(toAssignmentErrorInfo(error));
+        const info = toAssignmentErrorInfo(error); setLoadError(info);
+      if (isAccessLoss(info)) setPageData(null);
       })
       .finally(() => {
         if (active && sequence === loadSequence.current) setLoading(false);
@@ -199,13 +202,14 @@ export function DirectAssignmentPanel({
       try {
         await action();
       } catch (error) {
-        setActionError(toAssignmentErrorInfo(error));
+        const info = toAssignmentErrorInfo(error); setActionError(info);
+        if (isAccessLoss(info)) { loadSequence.current += 1; setPageData(null); setLoadError(info); setLoading(false); setShowCreateForm(false); setEndingId(null); setRoleEditId(null); router.refresh(); }
       } finally {
         busyRef.current = false;
         setBusyAction(null);
       }
     },
-    [],
+    [router],
   );
 
   const items = useMemo(() => pageData?.items ?? [], [pageData]);
@@ -359,6 +363,7 @@ export function DirectAssignmentPanel({
       )
     : [];
 
+  if (isAccessLoss(loadError) || isAccessLoss(actionError)) return <section className="panel" role="alert"><p>{(loadError ?? actionError)?.message}</p><button className="button button-secondary" onClick={() => window.location.reload()}>Tải lại quyền truy cập</button></section>;
   return (
     <section className="panel assignment-panel" aria-labelledby="assignment-panel-heading">
       <style>{`

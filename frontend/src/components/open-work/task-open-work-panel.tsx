@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { isAccessLoss } from "@/lib/assignment/access-loss";
 import {
   AlertCircle,
   CheckCircle2,
@@ -225,6 +226,7 @@ export function TaskOpenWorkPanel({
   showSlotSummary = true,
 }: TaskOpenWorkPanelProps) {
   const router = useRouter();
+  const [accessLost, setAccessLost] = useState(false);
   const busyRef = useRef(false);
   const [refreshPending, startRefresh] = useTransition();
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -277,7 +279,8 @@ export function TaskOpenWorkPanel({
       setRejectReason("");
       startRefresh(() => router.refresh());
     } catch (error) {
-      setFeedback(feedbackFor(toAssignmentErrorInfo(error), context));
+      const info = toAssignmentErrorInfo(error); setFeedback(feedbackFor(info, context));
+      if (isAccessLoss(info)) { setAccessLost(true); setEndingId(null); setRejectReason(""); setApproveRole({}); startRefresh(() => router.refresh()); }
     } finally {
       busyRef.current = false;
       setPendingAction(null);
@@ -388,6 +391,7 @@ export function TaskOpenWorkPanel({
     ? BLOCKED_REASON_LABELS[eligibility.blockedReason] ?? null
     : null;
 
+  if (accessLost) return <section className="panel" role="alert"><p>Bạn không còn quyền xem dữ liệu này.</p><button className="button button-secondary" onClick={() => window.location.reload()}>Tải lại quyền truy cập</button></section>;
   return (
     <section className="panel open-work-panel" aria-labelledby="open-work-heading">
       <style>{`
