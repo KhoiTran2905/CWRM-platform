@@ -118,3 +118,14 @@ test("withdrawal: incomplete response cannot invent request version or pending s
   ])
     assert.throws(() => validateWithdrawal(value));
 });
+
+test("Pending withdrawal metadata uses request version, rejects incomplete/stale shape", async () => {
+  const { pendingWithdrawalMetadata } = await import("./withdrawal");
+  const value={id:user,assignmentId:user,version:8};
+  assert.deepEqual(pendingWithdrawalMetadata(value),value);
+  for (const b of [{...value,version:0},{...value,version:undefined},{...value,id:"bad"}]) assert.throws(()=>pendingWithdrawalMetadata(b));
+});
+test("No pending withdrawal clears metadata instead of retaining mutation response", async () => {
+  const { pendingWithdrawalMetadata } = await import("./withdrawal");
+  assert.equal(pendingWithdrawalMetadata(null),null);
+});

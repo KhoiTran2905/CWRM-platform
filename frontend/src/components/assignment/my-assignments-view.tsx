@@ -2,6 +2,7 @@
 
 import { collectComplete, type CollectedItems } from "@/lib/assignment/pagination";
 import Link from "next/link";
+import { isAccessLoss } from "@/lib/assignment/access-loss";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
@@ -153,7 +154,8 @@ export function MyAssignmentsView({
         setAssignmentError(null);
       } catch (error) {
         if (sequence !== assignmentSequence.current) return;
-        setAssignmentError(toAssignmentErrorInfo(error));
+        const info = toAssignmentErrorInfo(error); setAssignmentError(info);
+        if (isAccessLoss(info)) setAssignments(null);
       } finally {
         if (sequence === assignmentSequence.current) setLoading(false);
       }
@@ -171,7 +173,8 @@ export function MyAssignmentsView({
       setOpenWorkError(null);
     } catch (error) {
       if (sequence !== openWorkSequence.current) return;
-      setOpenWorkError(toAssignmentErrorInfo(error));
+      const info = toAssignmentErrorInfo(error); setOpenWorkError(info);
+      if (isAccessLoss(info)) setOpenWorkRequests(null);
     } finally {
       if (sequence === openWorkSequence.current) setOpenWorkLoading(false);
     }
@@ -201,7 +204,8 @@ export function MyAssignmentsView({
       })
       .catch((error) => {
         if (!active || sequence !== assignmentSequence.current) return;
-        setAssignmentError(toAssignmentErrorInfo(error));
+        const info = toAssignmentErrorInfo(error); setAssignmentError(info);
+        if (isAccessLoss(info)) setAssignments(null);
       })
       .finally(() => {
         if (active && sequence === assignmentSequence.current) setLoading(false);
@@ -224,7 +228,8 @@ export function MyAssignmentsView({
       })
       .catch((error) => {
         if (!active || sequence !== openWorkSequence.current) return;
-        setOpenWorkError(toAssignmentErrorInfo(error));
+        const info = toAssignmentErrorInfo(error); setOpenWorkError(info);
+      if (isAccessLoss(info)) setOpenWorkRequests(null);
       })
       .finally(() => {
         if (active && sequence === openWorkSequence.current) setOpenWorkLoading(false);
@@ -258,13 +263,14 @@ export function MyAssignmentsView({
       try {
         await action();
       } catch (error) {
-        setActionError(toAssignmentErrorInfo(error));
+        const info = toAssignmentErrorInfo(error); setActionError(info);
+        if (isAccessLoss(info)) { assignmentSequence.current += 1; openWorkSequence.current += 1; setAssignments(null); setOpenWorkRequests(null); setDecliningId(null); setDeclineReasons({}); setLoading(false); setOpenWorkLoading(false); router.refresh(); }
       } finally {
         busyRef.current = false;
         setBusyKey(null);
       }
     },
-    [],
+    [router],
   );
 
   function changeFilter(next: StatusFilter) {
@@ -328,6 +334,7 @@ export function MyAssignmentsView({
     : 1;
   const openWorkItems = openWorkRequests?.items ?? [];
 
+  if ([assignmentError, openWorkError, actionError].some(isAccessLoss)) return <section className="panel" role="alert"><p>Bạn không còn quyền xem dữ liệu này.</p><button className="button button-secondary" onClick={() => window.location.reload()}>Tải lại quyền truy cập</button></section>;
   return (
     <div className="assignment-my-work">
       <style>{`

@@ -62,9 +62,12 @@ export function TeamPage({
   }, [reloadKey]);
 
   const refresh = useCallback(async () => {
-    const next = await fetchTeamOverview();
-    setData(next);
-    setError(null);
+    try {
+      const next = await fetchTeamOverview(); setData(next); setError(null);
+    } catch (cause) {
+      if (cause instanceof TeamClientError && [401, 403, 404].includes(cause.status)) { setData(null); setError(teamErrorMessage(cause)); }
+      throw cause;
+    }
   }, []);
 
   return (

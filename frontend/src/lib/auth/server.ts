@@ -12,6 +12,7 @@ export class BackendError extends Error {
     public code: string,
     message: string,
     public fields: FieldErrors = {},
+    public details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "BackendError";
@@ -55,6 +56,7 @@ export async function backendRequest<T>(
       detail?.code ?? "API_ERROR",
       detail?.message ?? `API trả lỗi ${response.status}.`,
       detail?.details?.fields ?? {},
+      detail?.details ?? {},
     );
   }
 

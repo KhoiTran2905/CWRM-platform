@@ -10,8 +10,12 @@ import {
   type Assignment,
 } from "@/lib/assignment";
 import { readTaskResponse } from "@/lib/task/errors";
+import { getTask } from "@/lib/task/client";
+import { isAccessLoss } from "@/lib/assignment/access-loss";
 import {
   withdrawalPayload,
+  pendingWithdrawalMetadata,
+  type PendingWithdrawal,
   type Withdrawal,
   type WithdrawalAction,
 } from "@/lib/assignment/withdrawal";
@@ -59,7 +63,8 @@ export function WithdrawalPanel({
   const [refreshing, startRefresh] = useTransition();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [requests, setRequests] = useState<Withdrawal[]>([]);
-  const [ownRequest, setOwnRequest] = useState<Withdrawal | null>(null);
+  const [ownPending, setOwnPending] = useState<PendingWithdrawal | null>(null);
+  const [accessLost, setAccessLost] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -86,21 +91,25 @@ export function WithdrawalPanel({
               return readTaskResponse(res);
             })
           : Promise.resolve(null),
+        getTask(task.id),
       ]),
     [isManager, task.id, workspaceId],
   );
   const load = useCallback(async () => {
     const seq = ++sequence.current;
     try {
-      const [a, w] = await fetchLists();
+      const [a, w, freshTask] = await fetchLists();
       if (seq !== sequence.current) return;
       setAssignments(a.items);
+      setOwnPending(pendingWithdrawalMetadata(freshTask.myPendingWithdrawal));
+      setAccessLost(false);
       if (w) setRequests(w.items);
       setLoadFailed(false);
     } catch (e) {
       if (seq !== sequence.current) return;
-      setLoadFailed(true);
-      setError(toAssignmentErrorInfo(e).message);
+      setLoadFailed(true); setOwnPending(null);
+      const info = toAssignmentErrorInfo(e); setError(info.message);
+      if (isAccessLoss(info)) { setAccessLost(true); setAssignments([]); setRequests([]); setOwnPending(null); setSelection(null); }
     } finally {
       if (seq === sequence.current) setLoading(false);
     }
@@ -109,16 +118,19 @@ export function WithdrawalPanel({
   useEffect(() => {
     const seq = ++sequence.current;
     fetchLists()
-      .then(([a, w]) => {
+      .then(([a, w, freshTask]) => {
         if (seq !== sequence.current) return;
         setAssignments(a.items);
+        setOwnPending(pendingWithdrawalMetadata(freshTask.myPendingWithdrawal));
+        setAccessLost(false);
         if (w) setRequests(w.items);
         setLoadFailed(false);
       })
       .catch((e) => {
         if (seq !== sequence.current) return;
-        setLoadFailed(true);
-        setError(toAssignmentErrorInfo(e).message);
+        setLoadFailed(true); setOwnPending(null);
+        const info = toAssignmentErrorInfo(e); setError(info.message);
+      if (isAccessLoss(info)) { setAccessLost(true); setAssignments([]); setRequests([]); setOwnPending(null); setSelection(null); }
       })
       .finally(() => {
         if (seq === sequence.current) setLoading(false);
@@ -137,13 +149,6 @@ export function WithdrawalPanel({
   const formDisabled =
     disabled ||
     Boolean(selection && !actions.includes(requiredAction[selection.action]));
-  const ownPending =
-    requests.find(
-      (w) => w.requesterUserId === currentUserId && w.status === "PENDING",
-    ) ??
-    (ownRequest?.status === "PENDING" && actions.includes("CANCEL_WITHDRAWAL")
-      ? ownRequest
-      : null);
   const names = new Map(members.map((m) => [m.userId, m.displayName]));
   function choose(action: WithdrawalAction, id: string, version: number) {
     setSelection({ action, id, version });
@@ -186,9 +191,8 @@ export function WithdrawalPanel({
           body: JSON.stringify(body),
         },
       );
-      const saved = await readTaskResponse<Withdrawal>(res);
-      if (selection.action === "request" || selection.action === "cancel")
-        setOwnRequest(saved);
+      await readTaskResponse<Withdrawal>(res);
+      setOwnPending(null);
       setNotice(
         selection.action === "replacement"
           ? "Đã gửi lời mời thay thế. Người hiện tại tiếp tục thực hiện cho đến khi người mới chấp nhận."
@@ -212,12 +216,14 @@ export function WithdrawalPanel({
         await load();
         startRefresh(() => router.refresh());
       }
-      if (info.status === 401 || info.status === 403) {
+      if (isAccessLoss(info)) {
+        sequence.current += 1;
+        setAccessLost(true);
         setRequests([]);
         setAssignments([]);
-        setOwnRequest(null);
+        setOwnPending(null);
         setSelection(null);
-        setLoadFailed(true);
+        setLoadFailed(true); setOwnPending(null);
         startRefresh(() => router.refresh());
       }
     } finally {
@@ -226,6 +232,7 @@ export function WithdrawalPanel({
     }
   }
 
+  if (accessLost) return <section className="panel withdrawal-panel" role="alert"><p>{error ?? "Bạn không còn quyền xem dữ liệu này."}</p><button className="button button-secondary" onClick={() => window.location.reload()}>Tải lại quyền truy cập</button></section>;
   if (
     !isManager &&
     !mine &&
@@ -333,8 +340,7 @@ export function WithdrawalPanel({
             </button>
           ) : (
             <p className="withdrawal-meta">
-              Chưa tải được chi tiết yêu cầu để hủy. Vui lòng liên hệ người quản
-              lý nếu cần xử lý ngay.
+              Yêu cầu đã thay đổi. Tải lại để xem trạng thái mới nhất.
             </p>
           )}
         </div>

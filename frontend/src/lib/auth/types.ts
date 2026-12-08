@@ -27,6 +27,6 @@ export interface ApiFailure {
   error: {
     code: string;
     message: string;
-    details?: { fields?: FieldErrors };
+    details?: { fields?: FieldErrors; [key: string]: unknown };
   };
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { membershipFailure } from "@/lib/team/membership-errors";
 import { Save, UserMinus } from "lucide-react";
 import type { Label, TeamMembership } from "@/lib/team/types";
 import { TeamClientError, removeTeamMember, updateMainRole } from "@/lib/team/client";
@@ -26,6 +28,7 @@ export function TeamMemberRow({
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [relatedTaskIds, setRelatedTaskIds] = useState<string[]>([]);
   const dirty = selected !== initial;
   const active = member.status === "ACTIVE";
   const busy = saving || removing;
@@ -68,6 +71,7 @@ export function TeamMemberRow({
   async function remove() {
     setRemoving(true);
     setError(null);
+    setRelatedTaskIds([]);
     try {
       await removeTeamMember(teamId, member.userId);
       try {
@@ -80,10 +84,11 @@ export function TeamMemberRow({
         );
       }
     } catch (cause) {
-      const message =
-        cause instanceof TeamClientError ? cause.message : "Không gỡ được thành viên khỏi Team. Vui lòng thử lại.";
-      setError(message);
-      onNotice("error", message);
+      const failure = membershipFailure(cause instanceof TeamClientError ? cause : {});
+      setError(failure.message);
+      setRelatedTaskIds(failure.taskIds);
+      onNotice("error", failure.message);
+      if (cause instanceof TeamClientError && [401, 403, 404].includes(cause.status)) await refresh().catch(() => undefined);
     } finally {
       setRemoving(false);
     }
@@ -138,7 +143,9 @@ export function TeamMemberRow({
             Main Role: <strong>{member.mainRoleName ?? "Chưa đặt"}</strong>
           </p>
         )}
-        {error && <p className="team-inline-error">{error}</p>}
+        {error && <div role="alert"><p className="team-inline-error">{error}</p>
+          {relatedTaskIds.length > 0 && <ul aria-label="Công việc đang chặn thay đổi thành viên">{relatedTaskIds.map((id, index) => <li key={id}><Link href={`/tasks/${id}`}>Xem công việc liên quan {index + 1}</Link></li>)}</ul>}
+        </div>}
       </div>
     </div>
   );
