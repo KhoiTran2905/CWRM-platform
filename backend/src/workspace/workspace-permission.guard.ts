@@ -24,6 +24,7 @@ const SCOPE_PARAM: Record<WorkspaceScope, string> = {
   assignment: 'assignmentId',
   openWorkRequest: 'requestId',
   withdrawalRequest: 'requestId',
+  checklistItem: 'itemId',
 };
 
 const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
@@ -37,6 +38,7 @@ const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
   assignment: 'Không tìm thấy assignment được yêu cầu.',
   openWorkRequest: 'Không tìm thấy request Open Work được yêu cầu.',
   withdrawalRequest: 'Không tìm thấy yêu cầu rút việc được yêu cầu.',
+  checklistItem: 'Không tìm thấy mục checklist được yêu cầu.',
 };
 
 /** Workspace chứa tài nguyên, và team chứa tài nguyên nếu tài nguyên thuộc một team (team, task, milestone). */
@@ -208,6 +210,22 @@ export class WorkspacePermissionGuard implements CanActivate {
           ? {
               workspaceId: request.assignment.task.team.workspaceId,
               teamId: request.assignment.task.teamId,
+            }
+          : undefined;
+      }
+      case 'checklistItem': {
+        const item = await this.prisma.checklistItem.findUnique({
+          where: { id },
+          select: {
+            assignment: {
+              select: { task: { select: { teamId: true, team: { select } } } },
+            },
+          },
+        });
+        return item
+          ? {
+              workspaceId: item.assignment.task.team.workspaceId,
+              teamId: item.assignment.task.teamId,
             }
           : undefined;
       }
