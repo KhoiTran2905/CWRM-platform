@@ -123,6 +123,7 @@ model Account {
   endedAssignments        Assignment[]          @relation("AssignmentEnder")
   openWorkRequests        OpenWorkRequest[]     @relation("OpenWorkRequester")
   decidedOpenWorkRequests OpenWorkRequest[]     @relation("OpenWorkDecider")
+  decidedWithdrawals      WithdrawalRequest[]   @relation("WithdrawalDecider")
 
   @@map("accounts")
 }
@@ -381,6 +382,7 @@ model Assignment {
   replaces             Assignment?            @relation("AssignmentReplacement", fields: [replacesAssignmentId], references: [id], onDelete: Restrict)
   replacedBy           Assignment[]           @relation("AssignmentReplacement")
   openWorkRequest      OpenWorkRequest?       @relation(fields: [openWorkRequestId], references: [id], onDelete: Restrict)
+  withdrawalRequests   WithdrawalRequest[]
 
   @@index([userId, status, endedAt])
   @@index([taskId, status, endedAt])
@@ -491,4 +493,32 @@ model AuditLog {
   @@index([objectType, objectId, createdAt(sort: Desc)])
   @@index([actorUserId, createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+/// WP-024B. Request PENDING không kết thúc trách nhiệm R; người gửi là chủ assignment. Partial unique và CHECK nằm trong migration SQL.
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("withdrawal_status")
+}
+
+model WithdrawalRequest {
+  id              String           @id @default(uuid()) @db.Uuid
+  assignmentId    String           @map("assignment_id") @db.Uuid
+  reason          String           @db.Text
+  status          WithdrawalStatus
+  decidedByUserId String?          @map("decided_by_user_id") @db.Uuid
+  decidedAt       DateTime?        @map("decided_at") @db.Timestamptz(3)
+  decisionReason  String?          @map("decision_reason") @db.Text
+  version         Int              @default(1)
+  createdAt       DateTime         @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @map("updated_at") @db.Timestamptz(3)
+  assignment      Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  decidedBy       Account?         @relation("WithdrawalDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, status])
+  @@map("withdrawal_requests")
 }

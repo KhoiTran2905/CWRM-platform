@@ -12,7 +12,8 @@ export type AuditObjectType =
   | 'TASK'
   | 'MILESTONE'
   | 'ASSIGNMENT'
-  | 'OPEN_WORK_REQUEST';
+  | 'OPEN_WORK_REQUEST'
+  | 'WITHDRAWAL_REQUEST';
 
 export interface AuditEntry {
   /** null nghĩa là SYSTEM. */

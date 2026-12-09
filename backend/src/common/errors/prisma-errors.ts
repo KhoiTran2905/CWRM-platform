@@ -6,6 +6,20 @@ export function isUniqueViolation(error: unknown): boolean {
   return prismaCode(error) === 'P2002';
 }
 
+/**
+ * Postgres báo deadlock (40P01) hoặc serialization failure (40001); chạy lại transaction là an toàn.
+ * Query của client ra P2034; $queryRaw/$executeRaw (SELECT ... FOR UPDATE) ra P2010 với kind TransactionWriteConflict (C49-QA20).
+ */
+export function isTransactionConflict(error: unknown): boolean {
+  const code = prismaCode(error);
+  if (code === 'P2034') return true;
+  if (code !== 'P2010') return false;
+  const meta = (
+    error as { meta?: { driverAdapterError?: { cause?: { kind?: unknown } } } }
+  ).meta;
+  return meta?.driverAdapterError?.cause?.kind === 'TransactionWriteConflict';
+}
+
 export function isForeignKeyViolation(error: unknown): boolean {
   return prismaCode(error) === 'P2003';
 }

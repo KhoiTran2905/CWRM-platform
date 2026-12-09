@@ -127,7 +127,7 @@ backend/
 
 ## Phạm vi hiện tại
 
-Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. WP-015B thêm Milestone API (4 endpoint) theo revision `0.3.6-draft`. WP-024A (CWRM-44) thêm Direct Assignment (6 endpoint), WP-025 (CWRM-50) thêm Open Work (10 endpoint). Chưa triển khai withdrawal/replacement, RACI, dependency, blocker, risk snapshot hoặc AI.
+Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. WP-015B thêm Milestone API (4 endpoint) theo revision `0.3.6-draft`. WP-024A (CWRM-44) thêm Direct Assignment (6 endpoint), WP-025 (CWRM-50) thêm Open Work (10 endpoint), WP-024B (CWRM-49) thêm withdrawal và replacement (6 endpoint). Chưa triển khai RACI, dependency, blocker, risk snapshot hoặc AI.
 
 Các endpoint đã có:
 
@@ -165,6 +165,10 @@ Thêm ở WP-024A (6 endpoint):
 Thêm ở WP-025 (10 endpoint):
 
 - `POST /tasks/{taskId}/open-work/open|close`, `GET /tasks/{taskId}/open-work/eligibility`, `GET`/`POST /tasks/{taskId}/open-work/requests`, `GET /open-work-requests`, `GET /workspaces/{workspaceId}/open-work-requests`, `POST /open-work-requests/{requestId}/withdraw|approve|reject`
+
+Thêm ở WP-024B (6 endpoint):
+
+- `POST /assignments/{assignmentId}/withdrawal-requests`, `GET /workspaces/{workspaceId}/withdrawal-requests`, `POST /withdrawal-requests/{requestId}/cancel|approve|reject`, `POST /assignments/{assignmentId}/replacements`
 
 Tất cả nằm dưới tiền tố `/api/v1`.
 
@@ -223,6 +227,7 @@ Direct Assignment (WP-024A, CWRM-44):
 - Task REVIEW trả 422 `ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW`, task DONE trả 422 `INVALID_STATE_TRANSITION`. `PATCH /tasks/{taskId}/required-people` không giảm dưới `occupiedSlots` (409 `CAPACITY_EXCEEDED`, C34-06.5). Role đang là Task Role thì không xóa được.
 - Audit `ASSIGNMENT_CREATED`, `ASSIGNMENT_ACCEPTED`, `ASSIGNMENT_DECLINED`, `ASSIGNMENT_CANCELLED`, `ASSIGNMENT_ENDED`, `ASSIGNMENT_TASK_ROLE_CHANGED` (kèm reason). Migration `20261207000000_wp024a_direct_assignment` tạo bảng `assignments` với partial unique cho R hiệu lực, Direct Pending, replacement chờ và CHECK trạng thái.
 - Open Work (WP-025, CWRM-50): request Pending không giữ slot và không tăng version task; `expectedVersion` của apply, open, close, approve là version của task. `TEMPORARILY_FULL` được suy ra khi Direct Pending giữ hết chỗ còn thiếu (apply trả 409 `OPEN_WORK_TEMPORARILY_FULL`); chưa mở hoặc đã đóng trả 422 `OPEN_WORK_CLOSED`. Approve khóa task, kiểm lại team ACTIVE và slot, tạo assignment ACCEPTED nguồn OPEN_WORK. Đủ R thì đóng `FILLED` và reject Pending (`decidedByUserId` null); Manager đóng thì `MANAGER_CLOSED`. Manager mở lại được khi còn thiếu R. Role/Skill chỉ để hiển thị fit trong eligibility. Migration `20261207010000_wp025_open_work`.
+- Withdrawal và replacement (WP-024B, CWRM-49): chỉ chủ một R Accepted còn hiệu lực được xin rút (lý do bắt buộc, `expectedVersion` là version assignment); request PENDING không kết thúc R, mỗi assignment tối đa một request PENDING (409 `UNIQUE_CONFLICT`). Cancel/approve/reject dùng version của request. Approve kết thúc assignment `WITHDRAWN` và tăng version task; rút R cuối trả 422 `RESPONSIBILITY_REQUIRED`, khi đó Manager gửi replacement. Replacement chỉ cho R Accepted, không chiếm slot, tối đa một replacement chờ mỗi assignment; bỏ trống `taskRoleId` thì kế thừa Task Role cũ. Accept replacement kết thúc R cũ `REPLACED` trong cùng transaction; R cũ đã kết thúc thì R mới cần còn slot (409 `CAPACITY_EXCEEDED`). R kết thúc bằng replacement hoặc Manager thì withdrawal PENDING của R đó chuyển APPROVED. Audit `WITHDRAWAL_REQUESTED|APPROVED|REJECTED|CANCELLED`, `ASSIGNMENT_WITHDRAWN`, `ASSIGNMENT_REPLACED`. Migration `20261208000000_wp024b_withdrawal`.
 - `AssignmentService.isActiveResponsible(tx, scope)` là adapter cho `AI_ASSIGNMENT_ACCESS` của CWRM-46: chỉ true với assignment ACCEPTED chưa kết thúc và giữ `FOR SHARE` trên dòng đó tới khi commit.
 
 Mọi mốc thời gian nghiệp vụ (`respondedAt`, `declaredAt`, `approvedAt`, `audit_logs.created_at`...) lấy từ đồng hồ của ứng dụng (`src/common/clock.ts`), không lấy từ `now()` của PostgreSQL. `audit_logs` có trigger chặn UPDATE/DELETE; mọi thay đổi ở trên đều ghi audit trong cùng transaction.
