@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { executionPayload, validateBlocker, validateProgressResult, validateTaskDependency } from "./validation";
+import { executionMutation } from "./client";
+import { TaskApiError } from "@/lib/task/errors";
 
 const id = "22222222-2222-4222-8222-222222222222";
 
@@ -76,14 +78,14 @@ test("Dependency needs a UUID predecessor and version; remove needs a reason", (
   assert.throws(() => executionPayload("dependency-remove", { reason: " " }));
 });
 
-test("Block/unblock use task version; unblock reason stays optional", () => {
+test("Block/unblock require a reason and use Task version", () => {
   assert.deepEqual(
     executionPayload("block", { reason: "Chờ dữ liệu", expectedVersion: 4 }),
     { expectedVersion: 4, reason: "Chờ dữ liệu" },
   );
-  assert.deepEqual(executionPayload("unblock", { expectedVersion: 4 }), { expectedVersion: 4 });
+  assert.throws(() => executionPayload("unblock", { expectedVersion: 4 }));
   assert.deepEqual(
-    executionPayload("unblock", { expectedVersion: 4, reason: "Đã đủ" }),
+    executionPayload("unblock", { expectedVersion: 4, reason: "  Đã đủ  " }),
     { expectedVersion: 4, reason: "Đã đủ" },
   );
   assert.throws(() => executionPayload("block", { expectedVersion: 4 }));
@@ -126,4 +128,49 @@ test("Response guards reject broken entities instead of presenting them as succe
   assert.throws(() =>
     validateTaskDependency({ id, predecessorTaskId: id, successorTaskId: id, dependencyType: "START_TO_FINISH" }),
   );
+});
+
+test("Unblock rejects missing, blank, null, non-string reason and invalid Task version", () => {
+  const invalid = (error: unknown) => error instanceof TaskApiError && error.status === 400 && error.code === "VALIDATION_ERROR";
+  for (const reason of [undefined, "", " ", "\t\n\u00a0\u3000", null, 42]) {
+    assert.throws(() => executionPayload("unblock", { expectedVersion: 4, reason }), invalid);
+  }
+  for (const expectedVersion of [undefined, 0, -1, 1.5, "4"]) {
+    assert.throws(() => executionPayload("unblock", { expectedVersion, reason: "Đã xử lý" }), invalid);
+  }
+});
+
+test("Unblock reason is limited to 10000 Unicode code points after trimming", () => {
+  const reason = "😀".repeat(10000);
+  assert.deepEqual(executionPayload("unblock", { expectedVersion: 4, reason: `  ${reason}\n` }), { expectedVersion: 4, reason });
+  assert.throws(() => executionPayload("unblock", { expectedVersion: 4, reason: reason + "a" }));
+});
+
+test("Unblock client rejects invalid reason before any network request", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; throw new Error("Unexpected network request"); };
+  try {
+    for (const body of [{ expectedVersion: 4 }, { expectedVersion: 4, reason: " \t " }, { expectedVersion: 4, reason: null }]) {
+      await assert.rejects(executionMutation("unblock", id, body), (error: unknown) => error instanceof TaskApiError && error.status === 400);
+    }
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Unblock client sends trimmed reason and the provided Task version once", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{url: string; method: string | undefined; body: unknown}> = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method, body: JSON.parse(String(init?.body)) });
+    return Response.json({ id, version: 5, status: "IN_PROGRESS" });
+  };
+  try {
+    await executionMutation("unblock", id, { expectedVersion: 4, reason: "  Đã có dữ liệu mới  " });
+    assert.deepEqual(calls, [{ url: `/api/execution/unblock/${id}`, method: "POST", body: { expectedVersion: 4, reason: "Đã có dữ liệu mới" } }]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

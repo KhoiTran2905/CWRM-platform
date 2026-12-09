@@ -158,8 +158,7 @@ export function executionPayload(
   }
   if (action === "unblock") {
     version();
-    const reason = text("reason", 10000);
-    if (reason !== undefined) out.reason = reason;
+    out.reason = text("reason", 10000, true);
   }
   if (action === "effort") {
     version();

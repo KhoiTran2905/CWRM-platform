@@ -208,8 +208,8 @@ export function ExecutionPanel({
     id: string,
     body: unknown,
     success: string,
-  ) {
-    if (lock.current) return;
+  ): Promise<boolean> {
+    if (lock.current) return false;
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -220,11 +220,13 @@ export function ExecutionPanel({
       await load();
       window.dispatchEvent(new Event("cwrm:execution-changed"));
       router.refresh();
+      return true;
     } catch (cause) {
       const message = messageOf(cause);
       setError(message.text);
       if ([401, 403, 404].includes(message.status)) clearAccessData();
       else if (message.status === 409) await load().catch(() => undefined);
+      return false;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -290,6 +292,23 @@ export function ExecutionPanel({
   const summary = new Map<string, string>();
   for (const item of [...(taskData.predecessors ?? []), ...(taskData.successors ?? [])])
     summary.set(item.taskId, item.title);
+
+  async function submitUnblock(event: React.FormEvent) {
+    event.preventDefault();
+    const reason = unblockReason.trim();
+    if (!reason) {
+      setNotice(null);
+      setError("Cần nhập lý do tiếp tục công việc.");
+      return;
+    }
+    const saved = await run(
+      "unblock",
+      taskData.id,
+      { expectedVersion: taskData.version, reason },
+      "Đã xác nhận tiếp tục công việc.",
+    );
+    if (saved) setUnblockReason("");
+  }
 
   function submitProgress(event: React.FormEvent) {
     event.preventDefault();
@@ -459,9 +478,9 @@ export function ExecutionPanel({
             </form>
           )}
           {actions.includes("UNBLOCK") && (
-            <form className="exec-form" onSubmit={(e) => { e.preventDefault(); void run("unblock", taskData.id, { expectedVersion: taskData.version, ...(unblockReason.trim() ? { reason: unblockReason.trim() } : {}) }, "Đã xác nhận tiếp tục công việc."); setUnblockReason(""); }}>
-              <label className="field">Lý do tiếp tục (không bắt buộc)
-                <input value={unblockReason} disabled={busy} onChange={(e) => setUnblockReason(e.target.value)} />
+            <form className="exec-form" onSubmit={submitUnblock}>
+              <label className="field">Lý do tiếp tục (bắt buộc)
+                <input required value={unblockReason} disabled={busy} onChange={(e) => setUnblockReason(e.target.value)} />
               </label>
               <button className="button button-primary" disabled={busy}>Tiếp tục công việc</button>
             </form>
