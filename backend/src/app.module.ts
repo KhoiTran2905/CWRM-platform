@@ -11,6 +11,7 @@ import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProgressModule } from './progress/progress.module.js';
 import { RaciModule } from './raci/raci.module.js';
+import { RiskModule } from './risk/risk.module.js';
 import { TaskModule } from './task/task.module.js';
 import { TeamModule } from './team/team.module.js';
 import { WorkspaceModule } from './workspace/workspace.module.js';
@@ -30,6 +31,7 @@ import { WorkspacePermissionGuard } from './workspace/workspace-permission.guard
     AssignmentModule,
     RaciModule,
     ProgressModule,
+    RiskModule,
     HealthModule,
   ],
   providers: [
