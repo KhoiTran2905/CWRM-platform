@@ -6,7 +6,7 @@ import { versionConflict } from '../common/errors/version-conflict.js';
 import { pageArgs, type PageQuery } from '../common/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { formatTask, TASK_SELECT } from '../task/task.service.js';
+import { presentTask, TASK_SELECT } from '../task/task.service.js';
 import type { WorkspaceAccess } from '../workspace/workspace.decorators.js';
 import {
   activeAssignments,
@@ -536,7 +536,7 @@ export class OpenWorkService {
       where: { id: taskId },
       select: TASK_SELECT,
     });
-    return formatTask(row, access.role, userId);
+    return presentTask(tx, row, access.role, userId);
   }
 }
 

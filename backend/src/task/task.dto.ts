@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsIn,
@@ -8,6 +9,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   Matches,
   Max,
@@ -70,12 +72,13 @@ export function DateTimeField(field: string): PropertyDecorator {
 }
 
 /** Trường không bắt buộc nhưng không nhận null (IsOptional của class-validator bỏ qua cả null). */
-export const Optional = () => ValidateIf((_object, value) => value !== undefined);
+export const Optional = () =>
+  ValidateIf((_object, value) => value !== undefined);
 /** Trường không bắt buộc và nhận null. */
 export const NullableOptional = () =>
   ValidateIf((_object, value) => value !== undefined && value !== null);
 
-const EFFORT_RULE = {
+export const EFFORT_RULE = {
   maxDecimalPlaces: 2,
   allowNaN: false,
   allowInfinity: false,
@@ -346,4 +349,65 @@ export class RequiredPeoplePatchRequest {
   @IsInt({ message: 'expectedVersion phải là số nguyên.' })
   @Min(1, { message: 'expectedVersion phải từ 1 trở lên.' })
   expectedVersion!: number;
+}
+
+/** submitTaskForReview: resultText/resultUrl tùy chọn; không gửi thì giữ giá trị đã có. */
+export class SubmitReviewRequest {
+  @ApiProperty({ minimum: 1 })
+  @IsInt({ message: 'expectedVersion phải là số nguyên.' })
+  @Min(1, { message: 'expectedVersion phải từ 1 trở lên.' })
+  expectedVersion!: number;
+
+  @ApiPropertyOptional({ minLength: 1 })
+  @Optional()
+  @Transform(trim)
+  @IsString({ message: 'resultText phải là chuỗi.' })
+  @CharacterLength(1, 10000, {
+    message: 'resultText nếu gửi thì không được để trống.',
+  })
+  resultText?: string;
+
+  @ApiPropertyOptional({ format: 'uri' })
+  @Optional()
+  @IsUrl(
+    { require_protocol: true, protocols: ['http', 'https'] },
+    { message: 'resultUrl phải là URL http/https hợp lệ.' },
+  )
+  @CharacterLength(1, 2048, { message: 'resultUrl quá dài.' })
+  resultUrl?: string;
+}
+
+/** returnTaskForRework: chỉ reset xác nhận của các R được chọn. */
+export class ReturnTaskRequest {
+  @ApiProperty({ minimum: 1 })
+  @IsInt({ message: 'expectedVersion phải là số nguyên.' })
+  @Min(1, { message: 'expectedVersion phải từ 1 trở lên.' })
+  expectedVersion!: number;
+
+  @ApiProperty({ minLength: 1 })
+  @Transform(trim)
+  @IsString({ message: 'reason phải là chuỗi.' })
+  @CharacterLength(1, 10000, { message: 'reason không được để trống.' })
+  reason!: string;
+
+  @ApiProperty({ minimum: 0, maximum: 99 })
+  @IsInt({ message: 'progress phải là số nguyên.' })
+  @Min(0, { message: 'progress phải từ 0 đến 99.' })
+  @Max(99, { message: 'progress phải từ 0 đến 99.' })
+  progress!: number;
+
+  @ApiProperty({ type: [String], format: 'uuid', minItems: 1 })
+  @IsArray({ message: 'reworkAssignmentIds phải là mảng.' })
+  @ArrayMinSize(1, { message: 'Chọn ít nhất một R cần làm lại.' })
+  @ArrayUnique({ message: 'reworkAssignmentIds không được trùng.' })
+  @Transform(({ value }: { value: unknown }) =>
+    Array.isArray(value)
+      ? value.map((v) => (typeof v === 'string' ? v.toLowerCase() : v))
+      : value,
+  )
+  @IsUUID('all', {
+    each: true,
+    message: 'reworkAssignmentIds chỉ gồm UUID hợp lệ.',
+  })
+  reworkAssignmentIds!: string[];
 }
