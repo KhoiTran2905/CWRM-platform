@@ -7,7 +7,8 @@ import {
   type AiContextPort,
 } from './ai-context.port.js';
 import { AiController } from './ai.controller.js';
-import { AI_PROVIDER, type RiskChatProvider } from './ai-provider.port.js';
+import { AI_PROVIDER } from './ai-provider.port.js';
+import { GeminiRiskChatProvider } from './gemini-risk-chat-provider.js';
 import { AiRetentionService } from './ai-retention.service.js';
 import { AiService } from './ai.service.js';
 
@@ -31,13 +32,11 @@ import { AiService } from './ai.service.js';
     },
     {
       provide: AI_PROVIDER,
-      useValue: {
-        generate: async () => ({
-          ok: false,
-          errorCode: 'AI_PROVIDER_ERROR',
-          retryable: false,
+      useFactory: () =>
+        new GeminiRiskChatProvider({
+          apiKey: process.env.GEMINI_API_KEY,
+          model: process.env.GEMINI_MODEL,
         }),
-      } satisfies RiskChatProvider,
     },
   ],
 })

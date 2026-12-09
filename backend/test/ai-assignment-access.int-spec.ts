@@ -15,6 +15,7 @@ import {
   type ProviderResult,
   type RiskChatProvider,
 } from '../src/ai/ai-provider.port.js';
+import { GeminiRiskChatProvider } from '../src/ai/gemini-risk-chat-provider.js';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { AssignmentService } from '../src/assignment/assignment.service.js';
@@ -495,6 +496,45 @@ describe('WP-040A · real Assignment Access in PostgreSQL', () => {
       expect(denied.body.error.code).toBe('AI_CONTEXT_UNAVAILABLE');
       expect(await prisma.aiThread.count()).toBe(0);
     } finally {
+      await productionApp.close();
+    }
+  });
+
+  it('registers Gemini and Assignment Access without invoking Gemini when Risk Context is unavailable', async () => {
+    const [pending] = await assign(member);
+    await respond(member, pending);
+    const productionApp = await createIntegrationApp();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const provider = productionApp.get<RiskChatProvider>(AI_PROVIDER);
+      expect(provider).toBeInstanceOf(GeminiRiskChatProvider);
+      expect(productionApp.get(AI_ASSIGNMENT_ACCESS)).toBe(
+        productionApp.get(AssignmentService),
+      );
+      const generateSpy = vi.spyOn(provider, 'generate');
+      for (const caller of [manager, member]) {
+        const denied = await api(productionApp, caller)
+          .post(`${path()}/messages`)
+          .send({
+            content: 'Is Risk Context available?',
+            clientMessageId: randomUUID(),
+          })
+          .expect(422);
+        expect(denied.body.error.code).toBe('AI_CONTEXT_UNAVAILABLE');
+      }
+      await api(productionApp, backup)
+        .post(`${path()}/messages`)
+        .send({
+          content: 'Is Risk Context available?',
+          clientMessageId: randomUUID(),
+        })
+        .expect(403);
+      expect(generateSpy).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(await prisma.aiThread.count()).toBe(0);
+      expect(await prisma.aiMessage.count()).toBe(0);
+    } finally {
+      fetchSpy.mockRestore();
       await productionApp.close();
     }
   });
