@@ -622,13 +622,17 @@ PM xác minh delta cuối (#10356), ghi nhận Approve của Ban (#10360) và ph
 | CWRM-49 #10470 (1) | Gỡ hợp lệ thì kết thúc assignment chưa kết thúc của người bị gỡ cùng transaction: ENDED_BY_MANAGER cho R, CANCELLED_BY_MANAGER cho lời giao Pending; Withdrawal PENDING tự APPROVED | 3 operation membership |
 | CWRM-49 #10470 (2) | Còn assignment trên task REVIEW thì trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW kèm `details.taskIds`, không đổi gì | 3 operation membership |
 | CWRM-49 #10470 (3) | `Task.myPendingWithdrawal: { id, assignmentId, version } \| null`, chỉ trả cho chính người xin rút; GET detail và list đều có | Schema `Task` (thêm vào `required` và ví dụ), `cancelWithdrawalRequest` |
+| CWRM-49 #10488 (C49-RV01.1) | Khóa Task theo thứ tự id trước membership; có assignment mới ngoài tập đã khóa thì rollback và chạy lại, tối đa 3 lượt; hết lượt trả 409 VERSION_CONFLICT, không có `details.currentVersion`, client tải lại rồi mới làm lại | 3 operation membership |
+| CWRM-49 #10489 (C28-RV01) | Description dạng plain scalar chứa ` #<id>` bị YAML hiểu phần sau là comment. 18 description chuyển sang chuỗi trong ngoặc kép | 18 description trong `paths` |
+| CWRM-49 #10489 (C28-RV02) | `myPendingWithdrawal` chỉ trả request PENDING của chính caller có R Accepted còn hiệu lực, không trả của người khác kể cả khi caller là Manager; không có thì null | Schema `Task.myPendingWithdrawal` |
 
 ### Minh chứng
 
 - `redocly lint` 2.x (recommended): hợp lệ, 3 cảnh báo, giống baseline `0.3.6-draft`.
+- Kiểm nội dung sau parse (C28-RV01): parse `openapi.yaml` bằng thư viện `yaml` 2.x, đếm tham chiếu `#<5 chữ số>` ngoài dòng comment và so với chuỗi sau parse. Trước khi sửa, 18 tham chiếu bị mất (5 mã comment Jira). Sau khi sửa, cả 61 tham chiếu còn đủ.
 - Đối chiếu với mã: CWRM-44/50 trên `main` `ea82d93` (`test:int` 89/89 khi smoke, CWRM-44 #10450). CWRM-49 trên PR #24 `c2cfc62` (`test:int` 108/108, CWRM-49 #10480).
 
 ### Ghi chú
 
-- `withLeaveRetry` (C49-RV01.1) có thể trả 409 VERSION_CONFLICT sau 3 lượt thử khi assignment của người bị gỡ thay đổi đồng thời. Mã 409 đã có trong response của 3 operation membership. PM đang review delta RV01.1, nên bản này chưa ghi chi tiết đó.
+- Các quy ước WP-026 (PM duyệt ở CWRM-51 #10490) và WP-036 (CWRM-52 #10493) được đưa vào contract trong PR #27 và #29, theo thứ tự merge #28 → #24 → #27 → #29.
 - `backend/README.md`, dòng trạng thái ERD và phiên bản Swagger trong `backend/src/main.ts` sẽ được cập nhật bằng PR metadata phát hành sau khi PM duyệt, như PR #20 của 0.3.6-draft.
