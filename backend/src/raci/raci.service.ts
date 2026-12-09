@@ -31,6 +31,7 @@ import type {
   RaciContactsRequest,
   TransferAccountabilityRequest,
 } from './raci.dto.js';
+import { MAX_POSITION } from './raci.dto.js';
 
 type Db = Prisma.TransactionClient;
 
@@ -226,6 +227,19 @@ export class RaciService {
           _max: { position: true },
         });
         position = (last._max.position ?? -1) + 1;
+        if (position > MAX_POSITION) {
+          // Không tự dồn position (C51 #10490); để client gửi position cụ thể thay vì để tràn INTEGER thành 500.
+          throw new ApiException(
+            'VALIDATION_ERROR',
+            400,
+            'Không thêm vào cuối được vì position cuối đã đạt giới hạn; hãy gửi position cụ thể.',
+            {
+              fields: {
+                position: ['position cuối đã đạt giới hạn 2147483647.'],
+              },
+            },
+          );
+        }
       }
       const now = this.clock.now();
       const row = await tx.checklistItem.create({
@@ -254,7 +268,7 @@ export class RaciService {
     input: ChecklistItemPatchRequest,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const { item } = await lockOwnedItem(tx, itemId, actorUserId);
+      const { item, task } = await lockOwnedItem(tx, itemId, actorUserId);
       if (item.version !== input.expectedVersion) {
         throw versionConflict(item.version);
       }
@@ -283,6 +297,28 @@ export class RaciService {
           now,
         );
       }
+      // C51-RV01: audit mọi thay đổi thật, cùng transaction; Task.version không tăng nên ghi lại để truy vết.
+      const changed = Object.keys(data) as (keyof typeof data)[];
+      const pick = (source: Record<string, unknown>) =>
+        Object.fromEntries(changed.map((key) => [key, source[key]]));
+      await this.audit.append(tx, {
+        actorUserId,
+        objectType: 'CHECKLIST_ITEM',
+        objectId: itemId,
+        action:
+          data.isDone !== undefined
+            ? 'CHECKLIST_CHANGED'
+            : 'CHECKLIST_ITEM_UPDATED',
+        before: { ...pick(item), version: item.version },
+        after: {
+          ...pick(row),
+          version: row.version,
+          assignmentId: item.assignmentId,
+          taskId: task.id,
+          taskVersion: task.version,
+        },
+        at: now,
+      });
       return formatItem(row);
     });
   }
@@ -497,7 +533,7 @@ async function lockOwnedItem(tx: Db, itemId: string, actorUserId: string) {
     select: CHECKLIST_ITEM_SELECT,
   });
   if (!row) throw itemNotFound();
-  return { item: { ...row, taskId: task.id } };
+  return { item: { ...row, taskId: task.id }, task };
 }
 
 function itemNotFound(): ApiException {
