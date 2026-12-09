@@ -32,13 +32,9 @@ export class HealthController {
       await this.prisma.$queryRaw`SELECT 1`;
       return { status: 'ok' };
     } catch (error) {
-      // Ghi dòng đầu của thông báo lỗi để biết nguyên nhân; response không chứa thông tin này.
-      const reason =
-        error instanceof Error
-          ? (error.message.split(/\r?\n/)[0] ?? '').slice(0, 200)
-          : 'lỗi không xác định';
+      // Nguyên nhân chỉ ghi vào log máy chủ; response không chứa thông tin này.
       this.logger.warn(
-        `Health check không truy vấn được cơ sở dữ liệu: ${reason}`,
+        `Health check không truy vấn được cơ sở dữ liệu: ${failureReason(error)}`,
       );
       throw new ApiException(
         'SERVICE_UNAVAILABLE',
@@ -47,4 +43,27 @@ export class HealthController {
       );
     }
   }
+}
+
+/**
+ * Lỗi Prisma bắt đầu bằng dòng trống và "Invalid ... invocation"; nguyên nhân thật nằm ở
+ * meta.driverAdapterError.cause (kind, mã SQLSTATE) hoặc dòng cuối của message. Không ghi URL hay secret.
+ */
+export function failureReason(error: unknown): string {
+  if (!(error instanceof Error)) return 'lỗi không xác định';
+  const { code, meta } = error as {
+    code?: unknown;
+    meta?: {
+      driverAdapterError?: {
+        cause?: { kind?: unknown; originalCode?: unknown };
+      };
+    };
+  };
+  const cause = meta?.driverAdapterError?.cause;
+  if (typeof cause?.kind === 'string')
+    return [cause.kind, cause.originalCode, code]
+      .filter((part) => typeof part === 'string')
+      .join(' ');
+  const lines = error.message.split(/\r?\n/).filter((line) => line.trim());
+  return (lines.at(-1) ?? error.name).trim().slice(0, 200);
 }
