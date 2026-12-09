@@ -6,6 +6,8 @@ import {
   withLeaveRetry,
 } from '../src/assignment/assignment.service.js';
 import { AuditService } from '../src/audit/audit.service.js';
+import { ApiException } from '../src/common/errors/api.exception.js';
+import { isTransactionConflict } from '../src/common/errors/prisma-errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { clearPublicTables, createIntegrationApp } from './int-test-helpers.js';
 import {
@@ -634,6 +636,145 @@ describe('WP-024B · Withdrawal và replacement với PostgreSQL', () => {
       for (const id of [taskId, other]) {
         expect(await responsible(id)).toEqual([bob.id]);
       }
+    });
+
+    it('C49-QA20: deadlock thật của PostgreSQL qua adapter-pg ra P2034, withLeaveRetry chạy lại và thành công', async () => {
+      const { manager, workspaceId, taskId } = await setup(2, ['alice', 'bob']);
+      const teamId = (
+        await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
+      ).teamId;
+      const other = await secondTask(manager, teamId);
+      let release!: () => void;
+      const bothLocked = new Promise<void>((resolve) => {
+        let count = 0;
+        release = () => {
+          count += 1;
+          if (count === 2) resolve();
+        };
+      });
+      const lockTask = (
+        tx: { $queryRaw: PrismaService['$queryRaw'] },
+        id: string,
+      ) => tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+      // Hai transaction khóa hai task theo thứ tự ngược nhau: Postgres phát hiện deadlock và hủy một bên.
+      const crossLock = (first: string, second: string) =>
+        prisma.$transaction(async (tx) => {
+          await lockTask(tx, first);
+          release();
+          await bothLocked;
+          await lockTask(tx, second);
+        });
+      const settled = await Promise.allSettled([
+        crossLock(taskId, other),
+        crossLock(other, taskId),
+      ]);
+      const rejected = settled.filter((r) => r.status === 'rejected');
+      expect(rejected).toHaveLength(1);
+      const reason = (rejected[0] as PromiseRejectedResult).reason as {
+        code?: string;
+      };
+      // $queryRaw ra P2010 kèm kind TransactionWriteConflict, không phải P2034 (C49-QA20).
+      expect(reason.code).toBe('P2010');
+      expect(isTransactionConflict(reason)).toBe(true);
+
+      // Cùng lỗi đó trong withLeaveRetry: lượt 1 bị deadlock, lượt 2 chạy lại và commit.
+      let attempts = 0;
+      let unlock!: () => void;
+      const held = new Promise<void>((resolve) => (unlock = resolve));
+      let lockedOnce!: () => void;
+      const blocker = prisma.$transaction(async (tx) => {
+        await lockTask(tx, other);
+        lockedOnce();
+        await held;
+        await lockTask(tx, taskId);
+      });
+      const blockerReady = new Promise<void>(
+        (resolve) => (lockedOnce = resolve),
+      );
+      await blockerReady;
+      const retried = withLeaveRetry(() =>
+        prisma.$transaction(async (tx) => {
+          attempts += 1;
+          await lockTask(tx, taskId);
+          if (attempts === 1) unlock();
+          await lockTask(tx, other);
+          return workspaceId;
+        }),
+      );
+      const [blockerResult, retriedResult] = await Promise.allSettled([
+        blocker,
+        retried,
+      ]);
+      // Postgres chọn ngẫu nhiên bên bị hủy; nếu bên blocker bị hủy thì bên retry đi qua ngay ở lượt 1.
+      if (blockerResult.status === 'rejected') {
+        expect(isTransactionConflict(blockerResult.reason)).toBe(true);
+        expect(attempts).toBe(1);
+      } else {
+        expect(attempts).toBe(2);
+      }
+      expect(retriedResult).toEqual({
+        status: 'fulfilled',
+        value: workspaceId,
+      });
+    });
+
+    it('C49-QA21: hết 3 lượt trả 409 VERSION_CONFLICT, không kết thúc assignment nào và không ghi audit dở dang', async () => {
+      const { manager, alice, bob, workspaceId, taskId } = await setup(2, [
+        'alice',
+        'bob',
+      ]);
+      const teamId = (
+        await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
+      ).teamId;
+      const scope = { workspaceId, teamId, userId: alice.id };
+      const audit = app.get(AuditService);
+      // Chuẩn bị 3 task, mỗi lượt có một assignment mới của alice commit giữa bước 1 và bước 2.
+      const extra: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const id = await secondTask(manager, teamId);
+        expect((await offerAndAccept(manager, bob, id)).status).toBe(200);
+        extra.push(id);
+      }
+      const auditBefore = await prisma.auditLog.count();
+      let attempts = 0;
+      const failure = await withLeaveRetry(() =>
+        prisma.$transaction(async (tx) => {
+          const locked = await lockLeavingTasks(tx, scope);
+          expect(
+            (await offerAndAccept(manager, alice, extra[attempts])).status,
+          ).toBe(200);
+          attempts += 1;
+          await releaseLeavingAssignments(
+            tx,
+            audit,
+            scope,
+            locked,
+            manager.id,
+            'Thành viên bị gỡ khỏi team.',
+            new Date(),
+          );
+        }),
+      ).catch((error: unknown) => error);
+      expect(attempts).toBe(3);
+      expect(failure).toBeInstanceOf(ApiException);
+      expect((failure as ApiException).getStatus()).toBe(409);
+      expect((failure as ApiException).code).toBe('VERSION_CONFLICT');
+      expect((failure as ApiException).details).toEqual({});
+      // Rollback toàn bộ: alice còn nguyên R ở task gốc và ở 3 task vừa Accept, không có assignment nào bị kết thúc.
+      const ended = await prisma.assignment.count({
+        where: { userId: alice.id, endedAt: { not: null } },
+      });
+      expect(ended).toBe(0);
+      for (const id of [taskId, ...extra]) {
+        expect(await responsible(id)).toContain(alice.id);
+      }
+      // Audit chỉ tăng do 3 lần giao/Accept ở connection khác (mỗi lần 2 dòng), không có dòng nào của lượt gỡ.
+      const auditAfter = await prisma.auditLog.count();
+      const leaveAudits = await prisma.auditLog.count({
+        where: { reason: 'Thành viên bị gỡ khỏi team.' },
+      });
+      expect(leaveAudits).toBe(0);
+      expect(auditAfter).toBeGreaterThan(auditBefore);
     });
 
     it('gỡ khỏi team đồng thời với Accept ở task khác: không lỗi 500, không còn assignment của người đã rời', async () => {
