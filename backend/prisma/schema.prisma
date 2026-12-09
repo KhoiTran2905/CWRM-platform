@@ -141,6 +141,7 @@ model Account {
   createdDependencies     TaskDependency[]
   blockedPeriods          BlockedPeriod[]       @relation("BlockedPeriodActor")
   riskGapSubjects         RiskEvaluationGap[]
+  alertRecipients         AlertRecipient[]
   endedBlockedPeriods     BlockedPeriod[]       @relation("BlockedPeriodEnder")
 
   @@map("accounts")
@@ -293,6 +294,7 @@ model Milestone {
   updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   team              Team            @relation(fields: [teamId], references: [id], onDelete: Restrict)
   confirmedBy       Account?        @relation("MilestoneConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  alerts            Alert[]
   tasks             Task[]
 
   @@unique([teamId, id])
@@ -351,6 +353,7 @@ model Task {
   successorLinks             TaskDependency[]        @relation("DependencyPredecessor")
   blockedPeriods             BlockedPeriod[]
   riskSnapshots              RiskSnapshot[]
+  alerts                     Alert[]
 
   @@unique([teamId, id])
   @@index([teamId, status, deadlineAt])
@@ -710,6 +713,7 @@ model RiskSnapshot {
   task               Task                @relation(fields: [taskId], references: [id], onDelete: Restrict)
   evidence           RiskEvidence[]
   gaps               RiskEvaluationGap[]
+  alerts             Alert[]
 
   @@index([taskId, evaluatedAt(sort: Desc)])
   @@map("risk_snapshots")
@@ -746,4 +750,45 @@ model RiskEvaluationGap {
 
   @@index([snapshotId, ruleId, horizonAt, subjectUserId])
   @@map("risk_evaluation_gaps")
+}
+
+/// WP-037: alert theo task (RISK, EARLY_DEPENDENCY) hoặc theo milestone (MILESTONE_CONFIRMATION, task_id null).
+/// Miền giá trị và "mỗi khóa chỉ một alert OPEN" kiểm bằng CHECK/partial unique index trong migration.
+model Alert {
+  id                String           @id @default(uuid()) @db.Uuid
+  taskId            String?          @map("task_id") @db.Uuid
+  milestoneId       String?          @map("milestone_id") @db.Uuid
+  currentSnapshotId String?          @map("current_snapshot_id") @db.Uuid
+  type              String           @db.VarChar(24)
+  groupKey          String           @map("group_key") @db.VarChar(240)
+  ruleId            String?          @map("rule_id") @db.VarChar(3)
+  riskLevel         String?          @map("risk_level") @db.VarChar(8)
+  status            String           @db.VarChar(12)
+  openedAt          DateTime         @map("opened_at") @db.Timestamptz(3)
+  resolvedAt        DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  createdAt         DateTime         @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @map("updated_at") @db.Timestamptz(3)
+  task              Task?            @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  milestone         Milestone?       @relation(fields: [milestoneId], references: [id], onDelete: Restrict)
+  currentSnapshot   RiskSnapshot?    @relation(fields: [currentSnapshotId], references: [id], onDelete: Restrict)
+  recipients        AlertRecipient[]
+
+  @@index([taskId, status])
+  @@index([groupKey, status])
+  @@map("alerts")
+}
+
+model AlertRecipient {
+  id              String    @id @default(uuid()) @db.Uuid
+  alertId         String    @map("alert_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  recipientLabels String[]  @map("recipient_labels") @db.VarChar(8)
+  readAt          DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt       DateTime  @map("created_at") @db.Timestamptz(3)
+  alert           Alert     @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  user            Account   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([alertId, userId])
+  @@index([userId, readAt])
+  @@map("alert_recipients")
 }

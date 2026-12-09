@@ -17,6 +17,7 @@ import {
 import { APP_ENV } from '../config/app-config.module.js';
 import type { AppEnv } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { reconcileAlerts } from './risk-alerts.js';
 import { loadWorkspaceRisk, type WorkspaceRisk } from './risk-input.loader.js';
 import {
   redactEvidence,
@@ -215,14 +216,25 @@ export class RiskSnapshotService
           );
         });
         const saved = new Map<string, SnapshotRow>();
-        if (toSave.length === 0) return saved;
-        // Công bố snapshot dưới Task FOR UPDATE (hợp đồng khóa của AiContextPort), khóa theo thứ tự id.
-        const ids = toSave.map((r) => r.taskId).sort();
-        await tx.$queryRaw`SELECT id FROM tasks WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
-        for (const result of toSave)
-          saved.set(
-            result.taskId,
-            await this.persist(tx, result, loaded, source, now),
+        if (toSave.length > 0) {
+          // Công bố snapshot dưới Task FOR UPDATE (hợp đồng khóa của AiContextPort), khóa theo thứ tự id.
+          const ids = toSave.map((r) => r.taskId).sort();
+          await tx.$queryRaw`SELECT id FROM tasks WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+          for (const result of toSave)
+            saved.set(
+              result.taskId,
+              await this.persist(tx, result, loaded, source, now),
+            );
+        }
+        // EVENT/HOURLY: sau bước trên mọi task chưa DONE đều có snapshot hiện hành. MANUAL chỉ ghi một task,
+        // các task khác có thể còn snapshot cũ, nên để vòng EVENT kế tiếp (≤2s) đối soát alert.
+        if (source !== 'MANUAL')
+          await reconcileAlerts(
+            tx,
+            workspaceId,
+            loaded,
+            new Map([...latest, ...saved]),
+            now,
           );
         return saved;
       },
