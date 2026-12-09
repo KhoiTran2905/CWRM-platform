@@ -701,6 +701,20 @@ export class ProgressService {
         },
       });
       await recordQualifyingActivity(tx, taskId, 'WORK_UPDATE', now);
+      // C52-RV03: truy vết hoạt động R13 cùng transaction; Task.version không tăng nên ghi version tại thời điểm đó.
+      await this.audit.append(tx, {
+        actorUserId,
+        objectType: 'WORK_UPDATE',
+        objectId: row.id,
+        action: 'WORK_UPDATE_CREATED',
+        after: {
+          taskId,
+          taskVersion: task.version,
+          assignmentId,
+          activityType: 'WORK_UPDATE',
+        },
+        at: now,
+      });
       return formatWorkUpdate(row);
     });
   }

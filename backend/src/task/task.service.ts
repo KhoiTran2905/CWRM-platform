@@ -93,10 +93,12 @@ export const TASK_SELECT = {
     select: { userId: true, label: true },
     orderBy: { userId: 'asc' },
   },
+  // Cả blocker đã resolve, để tính khoảng blocker liên tục (C52-RV01); blocker OPEN lọc lại trong formatTask.
   blockers: {
-    where: { status: 'OPEN' },
     select: {
+      status: true,
       openedAt: true,
+      resolvedAt: true,
       assignment: { select: { userId: true, status: true, endedAt: true } },
     },
     orderBy: { openedAt: 'asc' },
@@ -434,6 +436,13 @@ export class TaskService {
       }
       if (changed.length === 0)
         return presentTask(tx, current, access.role, actorUserId);
+      if (changed.includes('effortEstimateHours')) {
+        await assertEstimateCoversAllocation(
+          tx,
+          taskId,
+          input.effortEstimateHours ?? null,
+        );
+      }
 
       const now = this.clock.now();
       const has = (field: PatchableField) => changed.includes(field);
@@ -804,6 +813,56 @@ function auditSnapshot(row: TaskRow): Record<string, unknown> {
  * Hook R13 dùng chung (WP-026): caller chỉ gọi khi giá trị đổi thật và đã commit cùng transaction.
  * Chỉ ghi khi task IN_PROGRESS; không tăng version task để hoạt động của R không làm request sửa task bị 409.
  */
+/**
+ * C52-RV02: task đã khóa FOR UPDATE; estimate mới (hoặc null) không được nhỏ hơn tổng effort đã phân bổ cho R còn
+ * hiệu lực. Không tự giảm allocation hay remaining của R. So theo đơn vị 0,01 giờ như allocateAssignmentEffort.
+ */
+async function assertEstimateCoversAllocation(
+  tx: Db,
+  taskId: string,
+  estimate: number | null,
+): Promise<void> {
+  const { _sum } = await tx.assignment.aggregate({
+    where: { taskId, status: 'ACCEPTED', endedAt: null },
+    _sum: { effortEstimateHours: true },
+  });
+  const allocated = toNumber(_sum.effortEstimateHours) ?? 0;
+  if (Math.round(allocated * 100) > Math.round((estimate ?? 0) * 100)) {
+    throw new ApiException(
+      'EFFORT_ALLOCATION_EXCEEDED',
+      422,
+      'Effort ước tính của task không được nhỏ hơn tổng effort đã phân bổ cho các R.',
+      { taskEffortEstimateHours: estimate, allocatedHours: allocated },
+    );
+  }
+}
+
+/**
+ * C52-RV01: đầu khoảng blocker liên tục đang mở — từ lúc task bắt đầu có blocker OPEN mà chưa lúc nào về 0.
+ * Blocker đã resolve nối khoảng nếu resolvedAt >= đầu khoảng hiện tại. Không còn OPEN thì null. Dùng chung với R04/R05.
+ */
+export function continuousBlockerSince(
+  blockers: { openedAt: Date; resolvedAt: Date | null }[],
+): Date | null {
+  const open = blockers.filter((b) => b.resolvedAt === null);
+  if (open.length === 0) return null;
+  let since = Math.min(...open.map((b) => b.openedAt.getTime()));
+  const closed = blockers
+    .filter((b) => b.resolvedAt !== null)
+    .sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime());
+  for (let extended = true; extended;) {
+    extended = false;
+    for (const b of closed) {
+      const opened = b.openedAt.getTime();
+      if (opened < since && b.resolvedAt!.getTime() >= since) {
+        since = opened;
+        extended = true;
+      }
+    }
+  }
+  return new Date(since);
+}
+
 export async function recordQualifyingActivity(
   tx: Db,
   taskId: string,
@@ -902,6 +961,7 @@ export function formatTask(
   affectedTaskCount: number,
 ) {
   const isManager = viewerRole === 'MANAGER';
+  const openBlockers = row.blockers.filter((b) => b.status === 'OPEN');
   const estimate = toNumber(row.effortEstimateHours);
   const responsible = row.assignments.filter((a) => a.status === 'ACCEPTED');
   const occupiedSlots = countOccupied(row.assignments);
@@ -1022,7 +1082,7 @@ export function formatTask(
     row.status === 'IN_PROGRESS' &&
     row.progress === 100 &&
     responsible.every((a) => a.confirmedAt) &&
-    row.blockers.length === 0
+    openBlockers.length === 0
   ) {
     availableActions.push('SUBMIT_REVIEW');
   }
@@ -1046,7 +1106,7 @@ export function formatTask(
     availableActions.push('CREATE_MANAGEMENT_INTERVENTION');
   }
   if (isManager && row.status === 'IN_PROGRESS') availableActions.push('BLOCK');
-  if (isManager && row.status === 'BLOCKED' && row.blockers.length === 0) {
+  if (isManager && row.status === 'BLOCKED' && openBlockers.length === 0) {
     availableActions.push('UNBLOCK');
   }
   if (row.status !== 'DONE' && responsible.length > 0) {
@@ -1055,7 +1115,7 @@ export function formatTask(
   }
   if (mine && working) availableActions.push('CREATE_BLOCKER');
   // PM-03: chủ R resolve blocker của mình; A hiện hành chỉ resolve blocker mà assignment gắn với nó đã kết thúc.
-  const canResolve = row.blockers.some((b) =>
+  const canResolve = openBlockers.some((b) =>
     b.assignment.endedAt === null && b.assignment.status === 'ACCEPTED'
       ? b.assignment.userId === viewerUserId
       : isManager && row.accountableUserId === viewerUserId,
@@ -1130,8 +1190,9 @@ export function formatTask(
     progress: row.progress,
     resultText: row.resultText,
     resultUrl: row.resultUrl,
-    openBlockerCount: row.blockers.length,
-    openBlockerSince: row.blockers[0]?.openedAt.toISOString() ?? null,
+    openBlockerCount: openBlockers.length,
+    openBlockerSince:
+      continuousBlockerSince(row.blockers)?.toISOString() ?? null,
     affectedTaskCount,
     risk: null,
     availableActions,

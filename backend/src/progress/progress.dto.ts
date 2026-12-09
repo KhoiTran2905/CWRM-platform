@@ -126,14 +126,8 @@ export class TaskBlockRequest extends VersionActionRequest {
   reason!: string;
 }
 
-export class TaskUnblockRequest extends VersionActionRequest {
-  @ApiPropertyOptional()
-  @Optional()
-  @Transform(trim)
-  @IsString({ message: 'reason phải là chuỗi.' })
-  @CharacterLength(0, 10000, { message: 'reason tối đa 10000 ký tự.' })
-  reason?: string;
-}
+/** CWRM-52 #10493: Unblock cũng bắt buộc reason không rỗng, thống nhất AC06. */
+export class TaskUnblockRequest extends TaskBlockRequest {}
 
 /** expectedVersion là version của assignment. */
 export class EffortAllocationRequest extends VersionActionRequest {

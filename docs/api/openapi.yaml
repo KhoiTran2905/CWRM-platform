@@ -877,6 +877,7 @@ paths:
       description: |
         Quyền WORKSPACE_MANAGER; Member ngoài team nhận 404, Member trong team nhận 403. Không nhận status, accountableUserId hoặc openWork (400). Chuyển A và mở/đóng Open Work qua action endpoint riêng.
         Quy tắc 0.3.5-draft (CWRM-34 #10233). Thứ tự kiểm: tham chiếu trong body (C34-04, như createTask; milestone khác team trả 422 MILESTONE_TEAM_MISMATCH), expectedVersion (version cũ trả 409 VERSION_CONFLICT kể cả khi payload giống hiện tại, C34-05.3), trạng thái (task DONE trả 422 INVALID_STATE_TRANSITION, C34-05.6), reason, rồi mới xét no-op. C34-05.1: reason bắt buộc khi đổi deadlineType theo cả hai chiều FIXED → FLEXIBLE và FLEXIBLE → FIXED, hoặc khi đổi deadlineAt của task đang FIXED; không bắt buộc khi chỉ đổi deadlineAt của task FLEXIBLE mà giữ loại, chỉ sửa trường khác, hoặc deadline không đổi thật; thiếu trả 400 với details.fields.reason. C34-05.2: reason rỗng hoặc chỉ có khoảng trắng trả 400. C34-05.4: thay đổi thật tăng version đúng 1 và ghi audit (kèm reason nếu có) trong cùng transaction. C34-05.5: no-op trả 200, giữ version, không ghi audit. Quy tắc 0.3.6-draft M-05 (CWRM-39 #10349): khi milestoneId đổi thật, chuyển task vào milestone COMPLETED, hoặc ra khỏi milestone COMPLETED (kể cả đặt null), trả 422 INVALID_STATE_TRANSITION với details.milestoneId (milestone COMPLETED liên quan) và details.milestoneStatus = COMPLETED; kiểm sau trạng thái task, trước reason; không đổi dữ liệu, không tăng version, không ghi audit. Gửi lại đúng milestoneId đang có (so sánh UUID không phân biệt chữ hoa/thường) không bị guard M-05 chặn, nhưng vẫn phải qua ACL, expectedVersion và quy tắc không sửa task DONE như mọi PATCH; nếu không có trường nào đổi thật thì là no-op.
+        C52-RV02: không được hạ effortEstimateHours xuống dưới tổng allocation của R Accepted còn hiệu lực, hoặc đặt null khi còn allocation dương; trả 422 EFFORT_ALLOCATION_EXCEEDED kèm details.taskEffortEstimateHours và details.allocatedHours, không tự giảm allocation hay remaining của R. (quy ước WP-036, CWRM-52 #10493)
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TaskPatchRequest'}}}}
       responses:
@@ -1377,7 +1378,7 @@ paths:
       operationId: createManagerIntervention
       tags: [Progress]
       summary: Can thiệp quản lý có lý do
-      description: 'Quyền WORKSPACE_MANAGER; Manager điều chỉnh progress thay R hoặc cập nhật effortActualHours của task (Scope v0.2 S07: chỉ Manager sửa actual effort). Đổi progress cần task IN_PROGRESS hoặc BLOCKED; đổi effortActualHours cần task IN_PROGRESS, BLOCKED hoặc REVIEW. reason bắt buộc và lưu audit trước/sau. Can thiệp quản lý không reset đồng hồ R13. Response gồm `{ intervention, task }`; `intervention` được dựng từ audit record. Không đặt task status hay risk; deadline và priority sửa qua PATCH /tasks/{taskId}.'
+      description: "Quyền WORKSPACE_MANAGER; Manager điều chỉnh progress thay R hoặc cập nhật effortActualHours của task (Scope v0.2 S07: chỉ Manager sửa actual effort). Đổi progress cần task IN_PROGRESS hoặc BLOCKED; đổi effortActualHours cần task IN_PROGRESS, BLOCKED hoặc REVIEW. reason bắt buộc và lưu audit trước/sau. Can thiệp quản lý không reset đồng hồ R13. Response gồm `{ intervention, task }`; `intervention` được dựng từ audit record. Không đặt task status hay risk; deadline và priority sửa qua PATCH /tasks/{taskId}. Không có thay đổi thật trả 400 VALIDATION_ERROR, không tăng version, không ghi audit, không reset R13. Thay đổi progress thì ghi thêm một dòng progress_updates với note = reason và không reset R13; progress đổi qua createProgressUpdate khi task IN_PROGRESS vẫn reset R13. (quy ước WP-036, CWRM-52 #10493)"
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ManagerInterventionRequest'}}}}
       responses:
@@ -1413,7 +1414,7 @@ paths:
       operationId: createBlocker
       tags: [Progress]
       summary: Báo blocker
-      description: Quyền TASK_RESPONSIBLE; task IN_PROGRESS/BLOCKED. Blocker gắn với assignment và người báo; mở blocker không đổi Task status, Manager chủ động dùng /block.
+      description: "Quyền TASK_RESPONSIBLE; task IN_PROGRESS/BLOCKED. Blocker gắn với assignment và người báo; mở blocker không đổi Task status, Manager chủ động dùng /block. Tạo blocker tăng Task.version. (quy ước WP-036, CWRM-52 #10493)"
       x-permission: TASK_RESPONSIBLE
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BlockerCreateRequest'}}}}
       responses:
@@ -1439,6 +1440,7 @@ paths:
         Ngoại lệ có điều kiện của FINAL-06, PM-03 duyệt ngày 17/11/2026 (phương án B): khi assignment gắn với blocker đã kết thúc (rút được duyệt, bị thay hoặc Manager kết thúc) và blocker vẫn OPEN, chỉ người gọi đồng thời là Manager ACTIVE của workspace và là A hiện hành của task chứa blocker được resolve. Manager ACTIVE khác không phải A trả 403 FORBIDDEN. Nếu A hiện hành không còn hợp lệ hoặc không thể thực hiện, phải chuyển A qua POST /tasks/{taskId}/accountable (có audit) trước; quyền resolve không mở cho mọi Manager. Sau khi chuyển A, A mới được resolve và A cũ trả 403.
         Với ngoại lệ, resolutionNote là lý do bắt buộc, không rỗng; thiếu trả 400 VALIDATION_ERROR. Audit ghi actor, thời điểm server UTC, blocker, assignment, task và thay đổi trạng thái. Việc R rời task không được coi là bằng chứng blocker đã được xử lý; nếu nguyên nhân vẫn ảnh hưởng R mới, R mới báo blocker mới theo quyền của mình. Lịch sử blocker và assignment được giữ.
         resolutionNote tùy chọn với R (nếu có thì không rỗng). Ghi nhận resolvedAt/resolvedByUserId. Resolve blocker, kể cả blocker cuối, không tự chuyển Task về IN_PROGRESS và không đổi progress, R hay trạng thái Review/Done; Manager gọi /unblock riêng khi đủ điều kiện.
+        Resolve blocker tăng Task.version; không tự Unblock, không đổi progress hay R. (quy ước WP-036, CWRM-52 #10493)
       x-permission: [ASSIGNMENT_OWNER, TASK_ACCOUNTABLE]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResolveBlockerRequest'}}}}
       responses:
@@ -1474,7 +1476,7 @@ paths:
       operationId: createTaskComment
       tags: [Progress]
       summary: Bình luận trên task
-      description: Quyền TASK_ACCESS; MANAGER của workspace hoặc thành viên team được trao đổi. Không có chat realtime.
+      description: "Quyền TASK_ACCESS; MANAGER của workspace hoặc thành viên team được trao đổi. Không có chat realtime. Comment không tăng Task.version và không reset R13. (quy ước WP-036, CWRM-52 #10493)"
       x-permission: TASK_ACCESS
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CommentCreateRequest'}}}}
       responses:
@@ -1908,7 +1910,7 @@ paths:
       operationId: allocateAssignmentEffort
       tags: [Assignment]
       summary: Cấp effort estimate cho R
-      description: Quyền WORKSPACE_MANAGER; estimateHours có thể là 0 hoặc null. expectedVersion bắt buộc; tổng estimate của R hiệu lực không vượt Task.effortEstimateHours, nếu vượt trả 422 EFFORT_ALLOCATION_EXCEEDED. Lưu before/after vào audit; không reset R13.
+      description: "Quyền WORKSPACE_MANAGER; estimateHours có thể là 0 hoặc null. expectedVersion bắt buộc; tổng estimate của R hiệu lực không vượt Task.effortEstimateHours, nếu vượt trả 422 EFFORT_ALLOCATION_EXCEEDED. Lưu before/after vào audit; không reset R13. Task chưa có effortEstimateHours chỉ cho phép allocation 0 hoặc null; allocation dương trả 422 EFFORT_ALLOCATION_EXCEEDED. (quy ước WP-036, CWRM-52 #10493)"
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -2166,6 +2168,7 @@ paths:
       summary: Ghi Work Update
       description: |
         Quyền TASK_RESPONSIBLE hoặc WORKSPACE_MANAGER. Content chỉ khoảng trắng/rỗng trả 400 VALIDATION_ERROR. Nội dung trùng y nguyên Work Update gần nhất của cùng tác giả trên cùng task trả 422 WORK_UPDATE_DUPLICATE và không lưu. Append-only; createdAt do server tạo. Lưu thành công reset đồng hồ R13.
+        Work Update không tăng Task.version. Task DONE không nhận Work Update mới (422), lịch sử và ACL giữ nguyên. Lưu được thì reset R13 và ghi audit WORK_UPDATE (action WORK_UPDATE_CREATED) cùng transaction, giữ Work Update id, actor, Task.version lúc ghi, loại hoạt động và thời điểm UTC; append-only. Bị từ chối (trùng, kể cả hai request trùng gửi đồng thời) thì không lưu, không ghi audit, không reset R13. (quy ước WP-036, CWRM-52 #10493)
       x-permission: [TASK_RESPONSIBLE, WORKSPACE_MANAGER]
       requestBody:
         required: true
@@ -2225,7 +2228,7 @@ paths:
       operationId: unblockTask
       tags: [Task]
       summary: Manager xác nhận tiếp tục task
-      description: Quyền WORKSPACE_MANAGER; chỉ từ BLOCKED và khi không còn blocker OPEN. Nếu còn blocker trả 422 OPEN_BLOCKERS_EXIST. reason tùy chọn; resolve blocker cuối không tự unblock.
+      description: "Quyền WORKSPACE_MANAGER; chỉ từ BLOCKED và khi không còn blocker OPEN. Nếu còn blocker trả 422 OPEN_BLOCKERS_EXIST. Resolve blocker cuối không tự unblock. reason bắt buộc, không rỗng sau khi bỏ khoảng trắng, tối đa 10000 ký tự; thiếu trả 400 VALIDATION_ERROR. (quy ước WP-036, CWRM-52 #10493)"
       x-permission: WORKSPACE_MANAGER
       requestBody:
         required: true
@@ -2856,7 +2859,7 @@ components:
         resultText: {type: string, nullable: true}
         resultUrl: {type: string, format: uri, nullable: true}
         openBlockerCount: {type: integer, minimum: 0}
-        openBlockerSince: {type: string, format: date-time, nullable: true}
+        openBlockerSince: {type: string, format: date-time, nullable: true, description: 'Đầu khoảng blocker liên tục đang mở - từ lúc task bắt đầu có blocker OPEN mà chưa lúc nào về 0; blocker đã resolve trong khoảng vẫn tính. Không còn blocker OPEN thì null. Cùng ngữ nghĩa với R04/R05 (C52-RV01, CWRM-52 #10493).'}
         affectedTaskCount: {type: integer, minimum: 0, description: 'Số descendants chưa DONE, không đếm trùng.'}
         risk:
           allOf:
@@ -3840,9 +3843,9 @@ components:
         expectedVersion: {type: integer, minimum: 1}
     TaskUnblockRequest:
       type: object
-      required: [expectedVersion]
+      required: [reason, expectedVersion]
       properties:
-        reason: {type: string}
+        reason: {type: string, minLength: 1, maxLength: 10000}
         expectedVersion: {type: integer, minimum: 1}
     CapacityStatus:
       type: string

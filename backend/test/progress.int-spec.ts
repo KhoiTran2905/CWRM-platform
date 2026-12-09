@@ -298,6 +298,33 @@ describe('WP-036 · Progress, effort, blocker, comment, Work Update và dependen
       await assignmentVersion(r.bob.id),
     ).expect(200);
     expect((await task(manager, taskId)).unallocatedEffortHours).toBe(0);
+    // C52-RV02: PATCH task không hạ estimate dưới tổng allocation 10h, không đặt null khi còn allocation dương.
+    for (const effortEstimateHours of [9.99, null]) {
+      const { version } = await task(manager, taskId);
+      const lowered = await api(app, manager)
+        .patch(`/tasks/${taskId}`)
+        .send({ effortEstimateHours, expectedVersion: version })
+        .expect(422);
+      expect(lowered.body.error).toMatchObject({
+        code: 'EFFORT_ALLOCATION_EXCEEDED',
+        details: { allocatedHours: 10 },
+      });
+    }
+    const raised = await api(app, manager)
+      .patch(`/tasks/${taskId}`)
+      .send({
+        effortEstimateHours: 12,
+        expectedVersion: (await task(manager, taskId)).version,
+      })
+      .expect(200);
+    expect(raised.body).toMatchObject({
+      effortEstimateHours: 12,
+      unallocatedEffortHours: 2,
+    });
+    await api(app, manager)
+      .patch(`/tasks/${taskId}`)
+      .send({ effortEstimateHours: 10, expectedVersion: raised.body.version })
+      .expect(200);
     await allocate(manager, r.alice.id, null, 1).expect(409);
 
     const before = await r13(taskId);
@@ -453,9 +480,16 @@ describe('WP-036 · Progress, effort, blocker, comment, Work Update và dependen
       currentInProgressSince: null,
     });
 
+    // CWRM-52 #10493: Unblock bắt buộc reason không rỗng, kiểm trước guard blocker.
+    for (const body of [{}, { reason: '   ' }]) {
+      await api(app, manager)
+        .post(`/tasks/${taskId}/unblock`)
+        .send({ expectedVersion: blocked.body.version, ...body })
+        .expect(400);
+    }
     const stillOpen = await api(app, manager)
       .post(`/tasks/${taskId}/unblock`)
-      .send({ expectedVersion: blocked.body.version })
+      .send({ expectedVersion: blocked.body.version, reason: 'Thử mở lại' })
       .expect(422);
     expect(stillOpen.body.error.code).toBe('OPEN_BLOCKERS_EXIST');
 
@@ -546,6 +580,68 @@ describe('WP-036 · Progress, effort, blocker, comment, Work Update và dependen
       .get(`/tasks/${taskId}/work-updates`)
       .expect(200);
     expect(list.body.total).toBe(2);
+    // C52-RV03: mỗi Work Update có audit cùng transaction, giữ Task.version tại thời điểm ghi.
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { objectType: 'WORK_UPDATE', objectId: created.body.id },
+    });
+    expect(audit).toMatchObject({
+      actorUserId: alice.id,
+      action: 'WORK_UPDATE_CREATED',
+      afterValue: {
+        taskId,
+        taskVersion: (await task(manager, taskId)).version,
+        assignmentId: r.alice.id,
+        activityType: 'WORK_UPDATE',
+      },
+    });
+    expect(audit.createdAt.toISOString()).toBe(created.body.createdAt);
+  });
+
+  it('Work Update trùng gửi đồng thời: đúng một bản được lưu, một audit, R13 chỉ ghi một lần', async () => {
+    const { alice, taskId } = await setup({ started: true });
+    const send = () =>
+      api(app, alice)
+        .post(`/tasks/${taskId}/work-updates`)
+        .send({ content: 'Đã gửi bản nháp' });
+    const results = await Promise.all([send(), send(), send()]);
+    expect(results.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+      201, 422, 422,
+    ]);
+    const saved = results.find((res) => res.status === 201)!.body;
+    expect(await prisma.workUpdate.count({ where: { taskId } })).toBe(1);
+    expect(
+      await prisma.auditLog.count({ where: { objectType: 'WORK_UPDATE' } }),
+    ).toBe(1);
+    expect((await r13(taskId)).lastQualifyingActivityAt?.toISOString()).toBe(
+      saved.createdAt,
+    );
+  });
+
+  it('khoảng blocker liên tục (C52-RV01): blocker chồng lấn giữ đầu khoảng, hết blocker OPEN mới kết thúc', async () => {
+    const { manager, alice, taskId } = await setup({ started: true });
+    const open = async (cause: string) =>
+      (
+        await api(app, alice)
+          .post(`/tasks/${taskId}/blockers`)
+          .send({ cause, impact: 'Chậm tiến độ' })
+          .expect(201)
+      ).body.blocker as { id: string; openedAt: string };
+    const resolve = (id: string) =>
+      api(app, alice)
+        .post(`/blockers/${id}/resolve`)
+        .send({ resolutionNote: 'Đã xử lý' })
+        .expect(200);
+    const since = async () => (await task(manager, taskId)).openBlockerSince;
+
+    const a = await open('Chờ số liệu');
+    const b = await open('Chờ duyệt ảnh');
+    await resolve(a.id);
+    // A đã resolve nhưng B mở trước khi A đóng: khoảng vẫn bắt đầu từ A.
+    expect(await since()).toBe(a.openedAt);
+    await resolve(b.id);
+    expect(await since()).toBeNull();
+    const c = await open('Chờ khách');
+    expect(await since()).toBe(c.openedAt);
   });
 
   it('dependency: khác team cùng workspace; chặn tự phụ thuộc, vòng, trùng, khác workspace, successor đã Start; Start chờ predecessor DONE', async () => {
