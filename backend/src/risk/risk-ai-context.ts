@@ -127,6 +127,7 @@ export class RiskAiContext {
         key === own.task(scope.taskId) ||
         key === own.workloadAggregate(scope.taskId) ||
         key === own.workload(scope.taskId, scope.userId) ||
+        (role === 'MANAGER' && key === own.workloadUnscoped(scope.taskId)) ||
         (role === 'MANAGER' &&
           key.startsWith(own.workload(scope.taskId, '')) &&
           /^[0-9a-f-]{36}$/.test(

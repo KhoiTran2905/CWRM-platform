@@ -10,15 +10,24 @@ interface EvidenceLike {
   value: unknown;
 }
 
-/**
- * Evidence R09 của R khác: Member chỉ còn số tổng hợp (mốc, thời gian còn lại, tỷ lệ, ngưỡng),
- * bỏ user ID và các giá trị cho phép suy ra capacity/remaining của người đó.
- */
+/** Trường workload gắn với một người: thiếu nhóm/người thì không được rơi về khóa task (C46-P3B-R02). */
 const PRIVATE_WORKLOAD_FIELDS = new Set([
   'subjectUserId',
   'approvedWeeklyHours',
   'availableHours',
   'cumulativeRemainingHours',
+]);
+
+/**
+ * Evidence R09 của R khác: Member chỉ thấy các trường tổng hợp trong danh sách này (mốc, thời gian còn lại, tỷ lệ,
+ * ngưỡng). Dùng allowlist để trường mới của engine mặc định bị ẩn.
+ */
+const AGGREGATE_WORKLOAD_FIELDS = new Set([
+  'horizonAt',
+  'remainingContinuousHoursToDeadline',
+  'workloadRatioPercent',
+  'mediumThresholdPercent',
+  'highThresholdPercent',
 ]);
 
 /**
@@ -30,6 +39,8 @@ export const visibilityKeys = {
   workload: (taskId: string, subjectUserId: string) =>
     `v1:workload:${taskId}:${subjectUserId}`,
   workloadAggregate: (taskId: string) => `v1:workload-aggregate:${taskId}`,
+  /** Workload không xác định được người: chỉ Manager. */
+  workloadUnscoped: (taskId: string) => `v1:workload-unscoped:${taskId}`,
 };
 
 /** Lọc evidence theo người xem (Architecture §4, openapi getCurrentTaskRisk) và gắn khóa visibility. */
@@ -40,17 +51,32 @@ export function redactEvidence<T extends EvidenceLike>(
 ): (T & { visibilityKey: string })[] {
   const subjects = new Map<string, string>();
   for (const row of rows)
-    if (row.ruleId === 'R09' && row.field === 'subjectUserId' && row.groupKey)
-      subjects.set(row.groupKey, String(row.value));
+    if (
+      row.ruleId === 'R09' &&
+      row.field === 'subjectUserId' &&
+      row.groupKey &&
+      typeof row.value === 'string'
+    )
+      subjects.set(row.groupKey, row.value);
   return rows.flatMap((row) => {
-    const subject = row.groupKey ? subjects.get(row.groupKey) : undefined;
-    if (row.ruleId !== 'R09' || subject === undefined)
+    const workload =
+      row.ruleId === 'R09' || PRIVATE_WORKLOAD_FIELDS.has(row.field);
+    if (!workload)
       return [{ ...row, visibilityKey: visibilityKeys.task(taskId) }];
+    const subject =
+      row.ruleId === 'R09' && row.groupKey
+        ? subjects.get(row.groupKey)
+        : undefined;
+    // Fail-closed: không xác định được người thì chỉ Manager thấy, dưới khóa riêng của Manager.
+    if (subject === undefined)
+      return viewer.isManager
+        ? [{ ...row, visibilityKey: visibilityKeys.workloadUnscoped(taskId) }]
+        : [];
     if (viewer.isManager || subject === viewer.userId)
       return [
         { ...row, visibilityKey: visibilityKeys.workload(taskId, subject) },
       ];
-    if (PRIVATE_WORKLOAD_FIELDS.has(row.field)) return [];
+    if (!AGGREGATE_WORKLOAD_FIELDS.has(row.field)) return [];
     return [
       { ...row, visibilityKey: visibilityKeys.workloadAggregate(taskId) },
     ];

@@ -364,6 +364,10 @@ describe('WP-037 · Risk snapshot, currentness, redaction và Risk Context cho A
       ...bobKeys,
       aliceKey,
     ]);
+    // Workload không xác định được người (C46-P3B-R02): chỉ Manager được cấp khóa.
+    const unscoped = [`v1:workload-unscoped:${taskId}`];
+    expect(await keys(scope(manager, 'MANAGER'), unscoped)).toEqual(unscoped);
+    expect(await keys(scope(alice, 'MEMBER'), unscoped)).toEqual([]);
 
     // Ngoài team hoặc scope lệch workspace: không có context, không cấp khóa.
     expect(await read(scope(outsider, 'MEMBER'))).toBeNull();
