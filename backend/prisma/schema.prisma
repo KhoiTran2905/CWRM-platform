@@ -76,6 +76,13 @@ enum QualifyingActivityType {
   @@map("qualifying_activity_type")
 }
 
+enum BlockerStatus {
+  OPEN
+  RESOLVED
+
+  @@map("blocker_status")
+}
+
 enum Priority {
   LOW
   MEDIUM
@@ -124,6 +131,10 @@ model Account {
   openWorkRequests        OpenWorkRequest[]     @relation("OpenWorkRequester")
   decidedOpenWorkRequests OpenWorkRequest[]     @relation("OpenWorkDecider")
   decidedWithdrawals      WithdrawalRequest[]   @relation("WithdrawalDecider")
+  raciContacts            TaskRaciContact[]     @relation("RaciContactUser")
+  assignedRaciContacts    TaskRaciContact[]     @relation("RaciContactAssigner")
+  reportedBlockers        Blocker[]             @relation("BlockerReporter")
+  resolvedBlockers        Blocker[]             @relation("BlockerResolver")
 
   @@map("accounts")
 }
@@ -318,6 +329,8 @@ model Task {
   skillRequirements          TaskSkillRequirement[]
   assignments                Assignment[]
   openWorkRequests           OpenWorkRequest[]
+  raciContacts               TaskRaciContact[]
+  blockers                   Blocker[]
 
   @@unique([teamId, id])
   @@index([teamId, status, deadlineAt])
@@ -383,6 +396,8 @@ model Assignment {
   replacedBy           Assignment[]           @relation("AssignmentReplacement")
   openWorkRequest      OpenWorkRequest?       @relation(fields: [openWorkRequestId], references: [id], onDelete: Restrict)
   withdrawalRequests   WithdrawalRequest[]
+  checklistItems       ChecklistItem[]
+  blockers             Blocker[]
 
   @@index([userId, status, endedAt])
   @@index([taskId, status, endedAt])
@@ -521,4 +536,59 @@ model WithdrawalRequest {
 
   @@index([assignmentId, status])
   @@map("withdrawal_requests")
+}
+
+/// C/I của RACI; A nằm ở tasks.accountable_user_id, R suy ra từ assignment ACCEPTED chưa kết thúc. label chỉ 'C'/'I' (CHECK trong SQL).
+model TaskRaciContact {
+  id               String   @id @default(uuid()) @db.Uuid
+  taskId           String   @map("task_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  label            String   @db.VarChar(1)
+  assignedByUserId String   @map("assigned_by_user_id") @db.Uuid
+  createdAt        DateTime @map("created_at") @db.Timestamptz(3)
+  task             Task     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  user             Account  @relation("RaciContactUser", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy       Account  @relation("RaciContactAssigner", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([taskId, userId, label])
+  @@map("task_raci_contacts")
+}
+
+/// Checklist riêng của một assignment/R; không có deadline, status hay risk riêng.
+model ChecklistItem {
+  id           String     @id @default(uuid()) @db.Uuid
+  assignmentId String     @map("assignment_id") @db.Uuid
+  title        String     @db.VarChar(240)
+  isDone       Boolean    @default(false) @map("is_done")
+  position     Int
+  version      Int        @default(1)
+  createdAt    DateTime   @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @map("updated_at") @db.Timestamptz(3)
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, position])
+  @@map("checklist_items")
+}
+
+/// Blocker do R báo. WP-026 chỉ tạo bảng để guard submit-review đọc; API báo/resolve thuộc WP-036.
+model Blocker {
+  id               String        @id @default(uuid()) @db.Uuid
+  taskId           String        @map("task_id") @db.Uuid
+  assignmentId     String        @map("assignment_id") @db.Uuid
+  reportedByUserId String        @map("reported_by_user_id") @db.Uuid
+  cause            String        @db.Text
+  impact           String        @db.Text
+  status           BlockerStatus
+  openedAt         DateTime      @map("opened_at") @db.Timestamptz(3)
+  resolvedAt       DateTime?     @map("resolved_at") @db.Timestamptz(3)
+  resolvedByUserId String?       @map("resolved_by_user_id") @db.Uuid
+  resolutionNote   String?       @map("resolution_note") @db.Text
+  createdAt        DateTime      @map("created_at") @db.Timestamptz(3)
+  task             Task          @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  assignment       Assignment    @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  reportedBy       Account       @relation("BlockerReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+  resolvedBy       Account?      @relation("BlockerResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, status])
+  @@map("blockers")
 }

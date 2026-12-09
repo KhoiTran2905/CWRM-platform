@@ -636,3 +636,22 @@ PM xác minh delta cuối (#10356), ghi nhận Approve của Ban (#10360) và ph
 
 - Các quy ước WP-026 (PM duyệt ở CWRM-51 #10490) và WP-036 (CWRM-52 #10493) được đưa vào contract trong PR #27 và #29, theo thứ tự merge #28 → #24 → #27 → #29.
 - `backend/README.md`, dòng trạng thái ERD và phiên bản Swagger trong `backend/src/main.ts` sẽ được cập nhật bằng PR metadata phát hành sau khi PM duyệt, như PR #20 của 0.3.6-draft.
+
+### Bổ sung WP-026 trong PR #27 (CWRM-51 #10490, 09/12/2026)
+
+PM duyệt 7 quy ước WP-026 và cho phép đưa delta contract vào PR #27 (#10490, C51-RV02). Phần này chỉ sửa mô tả và thêm response, không thêm path, mã lỗi hay `x-permission`.
+
+| Quy ước | Chỗ sửa trong contract |
+|---|---|
+| (1) Contacts/accountable/start/submit/approve/return dùng version Task; confirm/unconfirm dùng version Assignment; PATCH/DELETE checklist dùng version item | 10 operation tương ứng |
+| (2) Checklist/Confirmation cập nhật đồng hồ R13 nhưng không tăng Task.version; audit giữ actor, UTC, loại hoạt động, version đối tượng | `updateChecklistItem`, `confirmAssignmentWork` |
+| (3) Không phải R/A tương ứng trả 403 sau TASK_ACCESS; A không hợp lệ trả 422 ACCOUNTABLE_NOT_MANAGER | `submitTaskForReview`, `approveTaskResult`, `returnTaskForRework`, `confirmAssignmentWork`, `unconfirmAssignmentWork` |
+| (4) `reworkAssignmentIds` không thuộc R Accepted hiệu lực trả 400 kèm `details.invalidAssignmentIds` | `returnTaskForRework` |
+| (5) Submit không gửi `resultText`/`resultUrl` thì giữ giá trị cũ; `currentInProgressSince`/`currentReviewSince` theo chuyển trạng thái | `submitTaskForReview` |
+| (6) Checklist thuộc assignment của R Accepted; thứ tự position/createdAt/id; thêm cuối mặc định, không tự dồn position; giữ lịch sử | `listTaskChecklists`, `createChecklistItem` |
+| (7) Đặt lại đúng C/I hoặc A hiện tại là no-op; cho phép kiêm A/R với C/I, không cấp thêm quyền | `setTaskRaciContacts`, `transferAccountability` |
+| C51-RV02: response còn thiếu | `setTaskRaciContacts` thêm 409; `deleteChecklistItem` thêm 400, 409; `unconfirmAssignmentWork` thêm 400 |
+| C51-RV01: audit thay đổi checklist (action `CHECKLIST_CHANGED` hoặc `CHECKLIST_ITEM_UPDATED`, object `CHECKLIST_ITEM`) | `updateChecklistItem` |
+| #10490: thêm cuối khi position cuối đã là 2147483647 trả 400 kèm `details.fields.position`, không để lỗi 500 | `createChecklistItem` |
+
+Kiểm tra: parse YAML đủ 73/73 tham chiếu `#<id>`; `redocly lint` hợp lệ, 3 cảnh báo như baseline.

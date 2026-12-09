@@ -9,6 +9,7 @@ import { ApiException } from '../common/errors/api.exception.js';
 import { versionConflict } from '../common/errors/version-conflict.js';
 import { pageArgs } from '../common/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { QualifyingActivityType } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WorkspaceAccess } from '../workspace/workspace.decorators.js';
 import type {
@@ -77,6 +78,15 @@ export const TASK_SELECT = {
       },
     },
     orderBy: { createdAt: 'asc' },
+  },
+  raciContacts: {
+    select: { userId: true, label: true },
+    orderBy: { userId: 'asc' },
+  },
+  blockers: {
+    where: { status: 'OPEN' },
+    select: { openedAt: true },
+    orderBy: { openedAt: 'asc' },
   },
   /** Request Open Work: đếm Pending cho Manager và lấy request mới nhất của người xem. */
   openWorkRequests: {
@@ -568,7 +578,7 @@ function assertNotDone(status: string): void {
  * A phải là Manager ACTIVE của workspace và thành viên ACTIVE của team. Khóa FOR SHARE hai dòng membership,
  * nên request hạ quyền hay gỡ người này (khóa FOR UPDATE ở MemberService/TeamService) phải chờ transaction này.
  */
-async function assertAccountableManager(
+export async function assertAccountableManager(
   tx: Db,
   workspaceId: string,
   teamId: string,
@@ -769,6 +779,22 @@ function auditSnapshot(row: TaskRow): Record<string, unknown> {
  * chưa có dependency, blocker, RACI contact hay risk snapshot.
  * availableActions chỉ gồm action đã có endpoint.
  */
+/**
+ * Hook R13 dùng chung (WP-026): caller chỉ gọi khi giá trị đổi thật và đã commit cùng transaction.
+ * Chỉ ghi khi task IN_PROGRESS; không tăng version task để hoạt động của R không làm request sửa task bị 409.
+ */
+export async function recordQualifyingActivity(
+  tx: Db,
+  taskId: string,
+  type: QualifyingActivityType,
+  now: Date,
+): Promise<void> {
+  await tx.task.updateMany({
+    where: { id: taskId, status: 'IN_PROGRESS' },
+    data: { lastQualifyingActivityAt: now, lastQualifyingActivityType: type },
+  });
+}
+
 export function formatTask(
   row: TaskRow,
   viewerRole: 'MANAGER' | 'MEMBER',
@@ -876,6 +902,38 @@ export function formatTask(
   ) {
     availableActions.push('CREATE_REPLACEMENT');
   }
+  if (isManager && row.status !== 'DONE') {
+    availableActions.push('TRANSFER_ACCOUNTABILITY', 'UPDATE_RACI_CONTACTS');
+  }
+  if (
+    row.status === 'TO_DO' &&
+    responsible.length > 0 &&
+    (isManager || mine)
+  ) {
+    availableActions.push('START');
+  }
+  if (
+    mine &&
+    row.status === 'IN_PROGRESS' &&
+    row.progress === 100 &&
+    responsible.every((a) => a.confirmedAt) &&
+    row.blockers.length === 0
+  ) {
+    availableActions.push('SUBMIT_REVIEW');
+  }
+  if (
+    isManager &&
+    row.status === 'REVIEW' &&
+    row.accountableUserId === viewerUserId
+  ) {
+    availableActions.push('APPROVE', 'RETURN');
+  }
+  if (mine && row.status === 'IN_PROGRESS') {
+    availableActions.push(
+      mine.confirmedAt ? 'UNCONFIRM_ASSIGNMENT' : 'CONFIRM_ASSIGNMENT',
+    );
+  }
+  if (mine && assignable) availableActions.push('EDIT_CHECKLIST');
   return {
     id: row.id,
     teamId: row.teamId,
@@ -899,8 +957,12 @@ export function formatTask(
       effortEstimateHours: toNumber(a.effortEstimateHours),
       remainingEffortHours: toNumber(a.remainingEffortHours),
     })),
-    consultantUserIds: [] as string[],
-    informedUserIds: [] as string[],
+    consultantUserIds: row.raciContacts
+      .filter((c) => c.label === 'C')
+      .map((c) => c.userId),
+    informedUserIds: row.raciContacts
+      .filter((c) => c.label === 'I')
+      .map((c) => c.userId),
     requiredRoleIds: row.roleRequirements.map((item) => item.roleId),
     requiredSkillIds: row.skillRequirements.map((item) => item.skillId),
     predecessors: [] as unknown[],
@@ -927,8 +989,8 @@ export function formatTask(
     progress: row.progress,
     resultText: row.resultText,
     resultUrl: row.resultUrl,
-    openBlockerCount: 0,
-    openBlockerSince: null,
+    openBlockerCount: row.blockers.length,
+    openBlockerSince: row.blockers[0]?.openedAt.toISOString() ?? null,
     affectedTaskCount: 0,
     risk: null,
     availableActions,

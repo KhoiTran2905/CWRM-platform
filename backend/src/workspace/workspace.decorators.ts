@@ -34,7 +34,8 @@ export type WorkspaceScope =
   | 'milestone'
   | 'assignment'
   | 'openWorkRequest'
-  | 'withdrawalRequest';
+  | 'withdrawalRequest'
+  | 'checklistItem';
 
 export interface PermissionRequirement {
   permission: WorkspacePermission;

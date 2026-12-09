@@ -916,7 +916,7 @@ paths:
       operationId: startTask
       tags: [Task]
       summary: Bắt đầu task
-      description: 'Quyền WORKSPACE_MANAGER (Manager ACTIVE trong workspace chứa task) hoặc TASK_RESPONSIBLE (R có Assignment ACCEPTED chưa kết thúc trên task). Chỉ task TO_DO; Start cần A hợp lệ, ít nhất một R Accepted còn hiệu lực và mọi predecessor trực tiếp DONE. Gửi expectedVersion; lưu actor, timestamp server và audit. Accepted không tự Start.'
+      description: "Quyền WORKSPACE_MANAGER (Manager ACTIVE trong workspace chứa task) hoặc TASK_RESPONSIBLE (R có Assignment ACCEPTED chưa kết thúc trên task). Chỉ task TO_DO; Start cần A hợp lệ, ít nhất một R Accepted còn hiệu lực và mọi predecessor trực tiếp DONE. Gửi expectedVersion; lưu actor, timestamp server và audit. Accepted không tự Start. expectedVersion là version Task. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: [WORKSPACE_MANAGER, TASK_RESPONSIBLE]
       requestBody: {$ref: '#/components/requestBodies/VersionAction'}
       responses:
@@ -936,7 +936,7 @@ paths:
       operationId: submitTaskForReview
       tags: [Task]
       summary: Gửi kết quả để review
-      description: Quyền TASK_RESPONSIBLE; task IN_PROGRESS, progress=100, mọi R Accepted hiệu lực đã confirmedAt và không còn blocker OPEN. Thiếu progress trả PROGRESS_NOT_COMPLETE; thiếu xác nhận trả RESPONSIBLE_CONFIRMATION_MISSING kèm assignmentIds; blocker trả OPEN_BLOCKERS_EXIST. availableActions phản ánh các điều kiện. Không đổi status trực tiếp bằng PATCH.
+      description: "Quyền TASK_RESPONSIBLE; task IN_PROGRESS, progress=100, mọi R Accepted hiệu lực đã confirmedAt và không còn blocker OPEN. Thiếu progress trả PROGRESS_NOT_COMPLETE; thiếu xác nhận trả RESPONSIBLE_CONFIRMATION_MISSING kèm assignmentIds; blocker trả OPEN_BLOCKERS_EXIST. availableActions phản ánh các điều kiện. Không đổi status trực tiếp bằng PATCH. expectedVersion là version Task. Đã qua TASK_ACCESS mà không phải R hoặc A tương ứng thì trả 403; A không còn là Manager hợp lệ trả 422 ACCOUNTABLE_NOT_MANAGER. Không mở rộng quyền truy cập. Không gửi resultText/resultUrl thì giữ giá trị cũ. currentInProgressSince và currentReviewSince đổi theo chuyển trạng thái. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: TASK_RESPONSIBLE
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SubmitReviewRequest'}}}}
       responses:
@@ -956,7 +956,7 @@ paths:
       operationId: approveTaskResult
       tags: [Task]
       summary: A duyệt kết quả và hoàn tất
-      description: Quyền TASK_ACCOUNTABLE; A hiện hành phải là Manager workspace và thành viên team. REVIEW chuyển DONE; ghi completedAt.
+      description: "Quyền TASK_ACCOUNTABLE; A hiện hành phải là Manager workspace và thành viên team. REVIEW chuyển DONE; ghi completedAt. expectedVersion là version Task. Đã qua TASK_ACCESS mà không phải R hoặc A tương ứng thì trả 403; A không còn là Manager hợp lệ trả 422 ACCOUNTABLE_NOT_MANAGER. Không mở rộng quyền truy cập. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: TASK_ACCOUNTABLE
       requestBody: {$ref: '#/components/requestBodies/VersionAction'}
       responses:
@@ -976,7 +976,7 @@ paths:
       operationId: returnTaskForRework
       tags: [Task]
       summary: A trả kết quả để làm tiếp
-      description: Quyền TASK_ACCOUNTABLE; body cần reason, progress 0–99, ít nhất một reworkAssignmentId thuộc R còn hiệu lực, expectedVersion. Chỉ reset confirmedAt của các R được chọn; R khác giữ xác nhận. REVIEW chuyển IN_PROGRESS và mở đợt R13 mới.
+      description: "Quyền TASK_ACCOUNTABLE; body cần reason, progress 0–99, ít nhất một reworkAssignmentId thuộc R còn hiệu lực, expectedVersion. Chỉ reset confirmedAt của các R được chọn; R khác giữ xác nhận. REVIEW chuyển IN_PROGRESS và mở đợt R13 mới. expectedVersion là version Task. Đã qua TASK_ACCESS mà không phải R hoặc A tương ứng thì trả 403; A không còn là Manager hợp lệ trả 422 ACCOUNTABLE_NOT_MANAGER. Không mở rộng quyền truy cập. reworkAssignmentIds có id không thuộc R Accepted hiệu lực của task trả 400 VALIDATION_ERROR kèm details.invalidAssignmentIds. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: TASK_ACCOUNTABLE
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReturnTaskRequest'}}}}
       responses:
@@ -996,7 +996,7 @@ paths:
       operationId: transferAccountability
       tags: [RACI]
       summary: Chuyển A
-      description: Quyền WORKSPACE_MANAGER; task chưa DONE; đích phải là Manager trong workspace và thuộc team; lý do bắt buộc, lưu audit.
+      description: "Quyền WORKSPACE_MANAGER; task chưa DONE; đích phải là Manager trong workspace và thuộc team; lý do bắt buộc, lưu audit. expectedVersion là version Task. Chuyển cho đúng A hiện tại là no-op khi state/version hợp lệ; A có thể đồng thời là C/I, không cấp thêm quyền. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TransferAccountabilityRequest'}}}}
       responses:
@@ -1321,7 +1321,7 @@ paths:
       operationId: setTaskRaciContacts
       tags: [RACI]
       summary: Thay tập C/I
-      description: Quyền WORKSPACE_MANAGER; task chưa DONE; chỉ lưu C/I là thành viên team, không cấp quyền Manager.
+      description: "Quyền WORKSPACE_MANAGER; task chưa DONE; chỉ lưu C/I là thành viên team, không cấp quyền Manager. expectedVersion là version Task. Đặt lại đúng tập hiện tại là no-op khi state/version hợp lệ. Cho phép một người vừa là A hoặc R vừa là C/I; nhãn C/I không cấp thêm quyền. expectedVersion lệch trả 409 VERSION_CONFLICT. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: WORKSPACE_MANAGER
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RaciContactsRequest'}}}}
       responses:
@@ -1330,6 +1330,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
@@ -1708,6 +1709,7 @@ paths:
       summary: Xem checklist nhóm theo từng R
       description: |
         Quyền TASK_ACCESS. Trả các checklist theo assignment/R cùng assignmentId và thông tin người phụ trách trong một response để UI không gọi N+1. A và R khác chỉ xem; chỉ ASSIGNMENT_OWNER được sửa checklist.
+        Checklist thuộc assignment của R Accepted; chỉ chủ R còn hiệu lực được sửa khi state phù hợp. Thứ tự position, createdAt, id; không gửi position thì thêm cuối, server không tự dồn position. Checklist của assignment đã kết thúc được giữ làm lịch sử. (quy ước WP-026, CWRM-51 #10490)
       x-permission: TASK_ACCESS
       responses:
         '200':
@@ -1730,6 +1732,7 @@ paths:
       summary: Thêm mục checklist cho assignment
       description: |
         Quyền ASSIGNMENT_OWNER. Chỉ khi task TO_DO, IN_PROGRESS hoặc BLOCKED. Checklist thuộc assignment, không có deadline/status/risk riêng và không đổi progress.
+        Checklist thuộc assignment của R Accepted; chỉ chủ R còn hiệu lực được sửa khi state phù hợp. Thứ tự position, createdAt, id; không gửi position thì thêm cuối, server không tự dồn position. Checklist của assignment đã kết thúc được giữ làm lịch sử. Thêm cuối khi position cuối đã đạt 2147483647 trả 400 VALIDATION_ERROR kèm details.fields.position; client gửi position cụ thể. (quy ước WP-026, CWRM-51 #10490)
       x-permission: ASSIGNMENT_OWNER
       requestBody:
         required: true
@@ -1761,6 +1764,7 @@ paths:
       summary: Sửa mục checklist
       description: |
         Quyền ASSIGNMENT_OWNER. Chỉ khi task TO_DO, IN_PROGRESS hoặc BLOCKED. `expectedVersion` bắt buộc. Đổi `isDone` thật khi task IN_PROGRESS là hoạt động hợp lệ của đồng hồ R13; no-op không reset.
+        expectedVersion là version của checklist item. Hoạt động hợp lệ cập nhật đồng hồ R13 (lastQualifyingActivityAt, server UTC) nhưng không tăng Task.version; audit cùng transaction giữ actor, thời điểm UTC, loại hoạt động và version của đối tượng. Thay đổi thật ghi audit CHECKLIST_ITEM (action CHECKLIST_CHANGED khi đổi isDone, CHECKLIST_ITEM_UPDATED khi chỉ đổi title/position); no-op không ghi audit, không tăng version. (quy ước WP-026, CWRM-51 #10490)
       x-permission: ASSIGNMENT_OWNER
       requestBody:
         required: true
@@ -1787,7 +1791,7 @@ paths:
       operationId: deleteChecklistItem
       tags: [Task]
       summary: Xóa mục checklist
-      description: Quyền ASSIGNMENT_OWNER. Chỉ khi task TO_DO, IN_PROGRESS hoặc BLOCKED; task REVIEW/DONE chỉ đọc.
+      description: "Quyền ASSIGNMENT_OWNER. Chỉ khi task TO_DO, IN_PROGRESS hoặc BLOCKED; task REVIEW/DONE chỉ đọc. expectedVersion là version của checklist item; lệch trả 409 VERSION_CONFLICT. Body thiếu hoặc sai expectedVersion trả 400. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: ASSIGNMENT_OWNER
       requestBody:
         required: true
@@ -1797,9 +1801,11 @@ paths:
               $ref: '#/components/schemas/ChecklistItemDeleteRequest'
       responses:
         '204': {description: Checklist item đã xóa}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/RuleViolation'}
         '500': {$ref: '#/components/responses/UnexpectedError'}
         default: {$ref: '#/components/responses/UnexpectedError'}
@@ -1812,6 +1818,7 @@ paths:
       summary: R xác nhận phần việc
       description: |
         Quyền ASSIGNMENT_OWNER; task phải IN_PROGRESS. Lưu assignments.confirmedAt; không đổi progress. Response có assignment, task và warnings; checklist chưa xong chỉ tạo warning, không chặn. Xác nhận thật reset đồng hồ R13.
+        expectedVersion là version Assignment. Hoạt động hợp lệ cập nhật đồng hồ R13 (lastQualifyingActivityAt, server UTC) nhưng không tăng Task.version; audit cùng transaction giữ actor, thời điểm UTC, loại hoạt động và version của đối tượng. Đã qua TASK_ACCESS mà không phải R hoặc A tương ứng thì trả 403; A không còn là Manager hợp lệ trả 422 ACCOUNTABLE_NOT_MANAGER. Không mở rộng quyền truy cập. (quy ước WP-026, CWRM-51 #10490)
       x-permission: ASSIGNMENT_OWNER
       requestBody:
         required: true
@@ -1841,7 +1848,7 @@ paths:
       operationId: unconfirmAssignmentWork
       tags: [RACI]
       summary: Hủy xác nhận phần việc của tôi
-      description: Quyền ASSIGNMENT_OWNER; chỉ khi task còn IN_PROGRESS. Gỡ confirmedAt của assignment caller; thao tác này không đổi progress.
+      description: "Quyền ASSIGNMENT_OWNER; chỉ khi task còn IN_PROGRESS. Gỡ confirmedAt của assignment caller; thao tác này không đổi progress. expectedVersion là version Assignment; body sai trả 400. Hủy xác nhận không phải hoạt động R13 và không tăng Task.version. Đã qua TASK_ACCESS mà không phải R hoặc A tương ứng thì trả 403; A không còn là Manager hợp lệ trả 422 ACCOUNTABLE_NOT_MANAGER. Không mở rộng quyền truy cập. (quy ước WP-026, CWRM-51 #10490)"
       x-permission: ASSIGNMENT_OWNER
       requestBody:
         required: true
@@ -1856,6 +1863,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AssignmentConfirmationResult'
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}

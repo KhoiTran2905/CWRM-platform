@@ -138,6 +138,8 @@ describe('WP-024A · Direct Assignment với PostgreSQL', () => {
         'UPDATE_REQUIRED_PEOPLE',
         'END_ASSIGNMENT',
         'UPDATE_TASK_ROLE',
+        'TRANSFER_ACCOUNTABILITY',
+        'UPDATE_RACI_CONTACTS',
       ]);
 
       const mine = await api(app, alice)
