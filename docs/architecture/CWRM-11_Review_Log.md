@@ -655,3 +655,21 @@ PM duyệt 7 quy ước WP-026 và cho phép đưa delta contract vào PR #27 (#
 | #10490: thêm cuối khi position cuối đã là 2147483647 trả 400 kèm `details.fields.position`, không để lỗi 500 | `createChecklistItem` |
 
 Kiểm tra: parse YAML đủ 73/73 tham chiếu `#<id>`; `redocly lint` hợp lệ, 3 cảnh báo như baseline.
+
+### Bổ sung WP-036 trong PR #29 (CWRM-52 #10493, 09/12/2026)
+
+PM duyệt 5 quy ước WP-036, chốt Unblock bắt buộc reason, yêu cầu guard effort và ngữ nghĩa khoảng blocker liên tục (#10493). Không thêm path, mã lỗi hay `x-permission`.
+
+| Quy ước | Chỗ sửa trong contract |
+|---|---|
+| (1) Tạo/resolve blocker tăng Task.version; comment và Work Update không tăng | `createBlocker`, `resolveBlocker`, `createTaskComment`, `createWorkUpdate` |
+| (2) Can thiệp không có thay đổi thật trả 400, không tăng version, không audit, không reset R13 | `createManagerIntervention` |
+| (3) Task chưa có estimate chỉ cho allocation 0/null; allocation dương trả 422 EFFORT_ALLOCATION_EXCEEDED | `allocateAssignmentEffort` |
+| (4) Task DONE không nhận Work Update mới; giữ lịch sử và ACL | `createWorkUpdate` |
+| (5) Can thiệp đổi progress ghi thêm `progress_updates` với note = reason, không reset R13 | `createManagerIntervention` |
+| Unblock bắt buộc reason không rỗng | `unblockTask`, schema `TaskUnblockRequest` (`required` thêm `reason`, `minLength: 1`, `maxLength: 10000`) |
+| C52-RV01: `openBlockerSince` là đầu khoảng blocker liên tục, chỉ kết thúc khi không còn blocker OPEN | Schema `Task.openBlockerSince` |
+| C52-RV02: PATCH task không hạ estimate dưới tổng allocation của R còn hiệu lực, không đặt null khi còn allocation dương | `updateTask` |
+| C52-RV03: Work Update ghi audit cùng transaction, giữ Task.version lúc ghi; bị từ chối thì không ghi | `createWorkUpdate` |
+
+Kiểm tra: parse YAML đủ 82/82 tham chiếu `#<id>`; `redocly lint` hợp lệ, 3 cảnh báo như baseline.

@@ -25,6 +25,8 @@ const SCOPE_PARAM: Record<WorkspaceScope, string> = {
   openWorkRequest: 'requestId',
   withdrawalRequest: 'requestId',
   checklistItem: 'itemId',
+  blocker: 'blockerId',
+  dependency: 'dependencyId',
 };
 
 const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
@@ -39,6 +41,8 @@ const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
   openWorkRequest: 'Không tìm thấy request Open Work được yêu cầu.',
   withdrawalRequest: 'Không tìm thấy yêu cầu rút việc được yêu cầu.',
   checklistItem: 'Không tìm thấy mục checklist được yêu cầu.',
+  blocker: 'Không tìm thấy blocker được yêu cầu.',
+  dependency: 'Không tìm thấy dependency được yêu cầu.',
 };
 
 /** Workspace chứa tài nguyên, và team chứa tài nguyên nếu tài nguyên thuộc một team (team, task, milestone). */
@@ -226,6 +230,33 @@ export class WorkspacePermissionGuard implements CanActivate {
           ? {
               workspaceId: item.assignment.task.team.workspaceId,
               teamId: item.assignment.task.teamId,
+            }
+          : undefined;
+      }
+      case 'blocker': {
+        const blocker = await this.prisma.blocker.findUnique({
+          where: { id },
+          select: { task: { select: { teamId: true, team: { select } } } },
+        });
+        return blocker
+          ? {
+              workspaceId: blocker.task.team.workspaceId,
+              teamId: blocker.task.teamId,
+            }
+          : undefined;
+      }
+      case 'dependency': {
+        // Quyền theo successor: dependency được tạo và gỡ trên task successor.
+        const dependency = await this.prisma.taskDependency.findUnique({
+          where: { id },
+          select: {
+            successor: { select: { teamId: true, team: { select } } },
+          },
+        });
+        return dependency
+          ? {
+              workspaceId: dependency.successor.team.workspaceId,
+              teamId: dependency.successor.teamId,
             }
           : undefined;
       }

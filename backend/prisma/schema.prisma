@@ -135,6 +135,12 @@ model Account {
   assignedRaciContacts    TaskRaciContact[]     @relation("RaciContactAssigner")
   reportedBlockers        Blocker[]             @relation("BlockerReporter")
   resolvedBlockers        Blocker[]             @relation("BlockerResolver")
+  progressUpdates         ProgressUpdate[]
+  taskComments            TaskComment[]
+  workUpdates             WorkUpdate[]
+  createdDependencies     TaskDependency[]
+  blockedPeriods          BlockedPeriod[]       @relation("BlockedPeriodActor")
+  endedBlockedPeriods     BlockedPeriod[]       @relation("BlockedPeriodEnder")
 
   @@map("accounts")
 }
@@ -331,6 +337,18 @@ model Task {
   openWorkRequests           OpenWorkRequest[]
   raciContacts               TaskRaciContact[]
   blockers                   Blocker[]
+  progressUpdates            ProgressUpdate[]
+  comments                   TaskComment[]
+  workUpdates                WorkUpdate[]
+  /**
+   * Cạnh mà task này là successor: các predecessor của nó.
+   */
+  predecessorLinks           TaskDependency[]        @relation("DependencySuccessor")
+  /**
+   * Cạnh mà task này là predecessor: các successor của nó.
+   */
+  successorLinks             TaskDependency[]        @relation("DependencyPredecessor")
+  blockedPeriods             BlockedPeriod[]
 
   @@unique([teamId, id])
   @@index([teamId, status, deadlineAt])
@@ -398,6 +416,7 @@ model Assignment {
   withdrawalRequests   WithdrawalRequest[]
   checklistItems       ChecklistItem[]
   blockers             Blocker[]
+  workUpdates          WorkUpdate[]
 
   @@index([userId, status, endedAt])
   @@index([taskId, status, endedAt])
@@ -591,4 +610,82 @@ model Blocker {
 
   @@index([taskId, status])
   @@map("blockers")
+}
+
+model ProgressUpdate {
+  id           String   @id @default(uuid()) @db.Uuid
+  taskId       String   @map("task_id") @db.Uuid
+  authorUserId String   @map("author_user_id") @db.Uuid
+  progress     Int      @db.SmallInt
+  note         String?  @db.Text
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  author       Account  @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt(sort: Desc)])
+  @@map("progress_updates")
+}
+
+model TaskComment {
+  id           String   @id @default(uuid()) @db.Uuid
+  taskId       String   @map("task_id") @db.Uuid
+  authorUserId String   @map("author_user_id") @db.Uuid
+  body         String   @db.Text
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  author       Account  @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt(sort: Desc)])
+  @@map("task_comments")
+}
+
+model WorkUpdate {
+  id           String      @id @default(uuid()) @db.Uuid
+  taskId       String      @map("task_id") @db.Uuid
+  authorUserId String      @map("author_user_id") @db.Uuid
+  assignmentId String?     @map("assignment_id") @db.Uuid
+  content      String      @db.Text
+  outputUrl    String?     @map("output_url") @db.Text
+  contentHash  String      @map("content_hash") @db.VarChar(64)
+  createdAt    DateTime    @map("created_at") @db.Timestamptz(3)
+  task         Task        @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  author       Account     @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+  assignment   Assignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt(sort: Desc)])
+  @@index([taskId, authorUserId, createdAt(sort: Desc)])
+  @@map("work_updates")
+}
+
+model TaskDependency {
+  id                String   @id @default(uuid()) @db.Uuid
+  predecessorTaskId String   @map("predecessor_task_id") @db.Uuid
+  successorTaskId   String   @map("successor_task_id") @db.Uuid
+  createdByUserId   String   @map("created_by_user_id") @db.Uuid
+  createdAt         DateTime @map("created_at") @db.Timestamptz(3)
+  predecessor       Task     @relation("DependencyPredecessor", fields: [predecessorTaskId], references: [id], onDelete: Restrict)
+  successor         Task     @relation("DependencySuccessor", fields: [successorTaskId], references: [id], onDelete: Restrict)
+  createdBy         Account  @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([predecessorTaskId, successorTaskId])
+  @@index([successorTaskId])
+  @@map("task_dependencies")
+}
+
+model BlockedPeriod {
+  id            String    @id @default(uuid()) @db.Uuid
+  taskId        String    @map("task_id") @db.Uuid
+  actorUserId   String    @map("actor_user_id") @db.Uuid
+  reason        String    @db.Text
+  startedAt     DateTime  @map("started_at") @db.Timestamptz(3)
+  endedAt       DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedByUserId String?   @map("ended_by_user_id") @db.Uuid
+  endReason     String?   @map("end_reason") @db.Text
+  createdAt     DateTime  @map("created_at") @db.Timestamptz(3)
+  task          Task      @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  actor         Account   @relation("BlockedPeriodActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  endedBy       Account?  @relation("BlockedPeriodEnder", fields: [endedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, startedAt, endedAt])
+  @@map("blocked_periods")
 }

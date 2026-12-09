@@ -15,7 +15,7 @@ import type { VersionActionRequest } from '../assignment/open-work.dto.js';
 import type { ReturnTaskRequest, SubmitReviewRequest } from './task.dto.js';
 import {
   assertAccountableManager,
-  formatTask,
+  presentTask,
   TASK_SELECT,
 } from './task.service.js';
 
@@ -73,7 +73,23 @@ export class TaskWorkflowService {
           'Task cần ít nhất một R đã Accept trước khi Start.',
         );
       }
-      // shortcut: chưa kiểm predecessor DONE vì bảng dependency thuộc WP-036; WP-036 thêm guard PREDECESSOR_NOT_DONE ở đây.
+      // Dependency chỉ thêm/gỡ khi successor TO_DO và khóa task này, nên tập predecessor không đổi giữa chừng.
+      const pending = await tx.taskDependency.findMany({
+        where: {
+          successorTaskId: taskId,
+          predecessor: { status: { not: 'DONE' } },
+        },
+        select: { predecessorTaskId: true },
+        orderBy: { predecessorTaskId: 'asc' },
+      });
+      if (pending.length > 0) {
+        throw new ApiException(
+          'PREDECESSOR_NOT_DONE',
+          422,
+          'Chưa thể Start vì predecessor trực tiếp chưa Done.',
+          { predecessorTaskIds: pending.map((d) => d.predecessorTaskId) },
+        );
+      }
       const now = this.clock.now();
       return this.transition(tx, access, actorUserId, state, {
         action: 'TASK_STARTED',
@@ -203,7 +219,10 @@ export class TaskWorkflowService {
       }
       const now = this.clock.now();
       await tx.assignment.updateMany({
-        where: { id: { in: input.reworkAssignmentIds }, confirmedAt: { not: null } },
+        where: {
+          id: { in: input.reworkAssignmentIds },
+          confirmedAt: { not: null },
+        },
         data: { confirmedAt: null, version: { increment: 1 }, updatedAt: now },
       });
       return this.transition(tx, access, actorUserId, state, {
@@ -256,7 +275,11 @@ export class TaskWorkflowService {
   ) {
     const updated = await tx.task.update({
       where: { id: state.task.id },
-      data: { ...change.data, version: { increment: 1 }, updatedAt: change.now },
+      data: {
+        ...change.data,
+        version: { increment: 1 },
+        updatedAt: change.now,
+      },
       select: TASK_SELECT,
     });
     await this.audit.append(tx, {
@@ -278,7 +301,7 @@ export class TaskWorkflowService {
       reason: change.reason ?? null,
       at: change.now,
     });
-    return formatTask(updated, access.role, actorUserId);
+    return presentTask(tx, updated, access.role, actorUserId);
   }
 }
 

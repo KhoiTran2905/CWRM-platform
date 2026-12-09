@@ -128,7 +128,7 @@ describe('WP-024A · Direct Assignment với PostgreSQL', () => {
         occupiedSlots: 1,
         responsibleUserIds: [],
         openWork: { acceptedCount: 0, occupiedSlots: 1 },
-        availableActions: ['RESPOND_TO_ASSIGNMENT'],
+        availableActions: ['RESPOND_TO_ASSIGNMENT', 'CREATE_COMMENT'],
       });
       const managerView = await api(app, manager)
         .get(`/tasks/${taskId}`)
@@ -140,6 +140,9 @@ describe('WP-024A · Direct Assignment với PostgreSQL', () => {
         'UPDATE_TASK_ROLE',
         'TRANSFER_ACCOUNTABILITY',
         'UPDATE_RACI_CONTACTS',
+        'CREATE_WORK_UPDATE',
+        'CREATE_COMMENT',
+        'ADD_DEPENDENCY',
       ]);
 
       const mine = await api(app, alice)
@@ -204,7 +207,9 @@ describe('WP-024A · Direct Assignment với PostgreSQL', () => {
             .send({ userIds: [id], expectedVersion: 1 }),
         ),
       );
-      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 409]);
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        201, 409,
+      ]);
       expect(
         await prisma.assignment.count({ where: { taskId, endedAt: null } }),
       ).toBe(1);

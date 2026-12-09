@@ -20,7 +20,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   assertAccountableManager,
-  formatTask,
+  presentTask,
   recordQualifyingActivity,
   TASK_SELECT,
 } from '../task/task.service.js';
@@ -445,7 +445,7 @@ export class RaciService {
       ]);
       return {
         assignment: formatAssignment(row),
-        task: formatTask(taskRow, access.role, actorUserId),
+        task: await presentTask(tx, taskRow, access.role, actorUserId),
         warnings:
           confirmed && incompleteItemCount > 0
             ? [{ code: 'CHECKLIST_INCOMPLETE', incompleteItemCount }]

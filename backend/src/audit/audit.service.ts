@@ -14,7 +14,10 @@ export type AuditObjectType =
   | 'ASSIGNMENT'
   | 'OPEN_WORK_REQUEST'
   | 'WITHDRAWAL_REQUEST'
-  | 'CHECKLIST_ITEM';
+  | 'BLOCKER'
+  | 'TASK_DEPENDENCY'
+  | 'CHECKLIST_ITEM'
+  | 'WORK_UPDATE';
 
 export interface AuditEntry {
   /** null nghĩa là SYSTEM. */
@@ -37,8 +40,8 @@ export class AuditService {
   async append(
     transaction: Prisma.TransactionClient,
     entry: AuditEntry,
-  ): Promise<void> {
-    await transaction.auditLog.create({
+  ): Promise<string> {
+    const row = await transaction.auditLog.create({
       data: {
         actorUserId: entry.actorUserId,
         actorKind: entry.actorUserId ? 'USER' : 'SYSTEM',
@@ -50,7 +53,9 @@ export class AuditService {
         reason: entry.reason ?? null,
         createdAt: entry.at,
       },
+      select: { id: true },
     });
+    return row.id;
   }
 }
 

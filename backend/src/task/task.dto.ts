@@ -72,12 +72,13 @@ export function DateTimeField(field: string): PropertyDecorator {
 }
 
 /** Trường không bắt buộc nhưng không nhận null (IsOptional của class-validator bỏ qua cả null). */
-export const Optional = () => ValidateIf((_object, value) => value !== undefined);
+export const Optional = () =>
+  ValidateIf((_object, value) => value !== undefined);
 /** Trường không bắt buộc và nhận null. */
 export const NullableOptional = () =>
   ValidateIf((_object, value) => value !== undefined && value !== null);
 
-const EFFORT_RULE = {
+export const EFFORT_RULE = {
   maxDecimalPlaces: 2,
   allowNaN: false,
   allowInfinity: false,
