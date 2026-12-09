@@ -169,6 +169,8 @@ export class RiskSnapshotService
         if (this.lastErrors.get(id) !== code)
           this.logger.warn(
             `Đánh giá risk workspace ${id} thất bại (${source}): ${code}`,
+            // Chỉ ghi ở log máy chủ; response API không mang chi tiết này.
+            error instanceof Error ? error.stack : String(error),
           );
         this.lastErrors.set(id, code);
       }
