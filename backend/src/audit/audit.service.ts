@@ -15,7 +15,9 @@ export type AuditObjectType =
   | 'OPEN_WORK_REQUEST'
   | 'WITHDRAWAL_REQUEST'
   | 'BLOCKER'
-  | 'TASK_DEPENDENCY';
+  | 'TASK_DEPENDENCY'
+  | 'CHECKLIST_ITEM'
+  | 'WORK_UPDATE';
 
 export interface AuditEntry {
   /** null nghĩa là SYSTEM. */

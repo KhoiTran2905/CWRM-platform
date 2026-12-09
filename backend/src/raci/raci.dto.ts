@@ -14,7 +14,7 @@ import { CharacterLength } from '../auth/auth.dto.js';
 import { VersionActionRequest } from '../assignment/open-work.dto.js';
 import { lowerCase, Optional, trim } from '../task/task.dto.js';
 
-const MAX_POSITION = 2147483647;
+export const MAX_POSITION = 2147483647;
 
 const lowerCaseIds = ({ value }: { value: unknown }) =>
   Array.isArray(value)
@@ -36,7 +36,10 @@ export class RaciContactsRequest extends VersionActionRequest {
   @ApiProperty({ type: [String], format: 'uuid' })
   @IsArray({ message: 'informedUserIds phải là mảng.' })
   @Transform(lowerCaseIds)
-  @IsUUID('all', { each: true, message: 'informedUserIds chỉ gồm UUID hợp lệ.' })
+  @IsUUID('all', {
+    each: true,
+    message: 'informedUserIds chỉ gồm UUID hợp lệ.',
+  })
   @ArrayUnique({ message: 'informedUserIds không được trùng.' })
   informedUserIds!: string[];
 }

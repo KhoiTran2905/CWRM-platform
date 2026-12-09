@@ -198,7 +198,11 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
     const send = (caller: TestUser, to: string, v = version) =>
       api(app, caller)
         .post(`/tasks/${taskId}/accountable`)
-        .send({ newAccountableUserId: to, reason: 'Đổi người duyệt', expectedVersion: v });
+        .send({
+          newAccountableUserId: to,
+          reason: 'Đổi người duyệt',
+          expectedVersion: v,
+        });
     await send(alice, boss.id).expect(403);
     const notManager = await send(manager, alice.id).expect(422);
     expect(notManager.body.error.code).toBe('ACCOUNTABLE_NOT_MANAGER');
@@ -284,6 +288,40 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
     expect(after.lastQualifyingActivityAt).not.toBeNull();
     // Hoạt động R13 không tăng version task.
     expect(after.version).toBe(before);
+    // C51-RV01: mỗi thay đổi thật có audit cùng transaction (TO_DO và IN_PROGRESS), no-op không ghi.
+    const audits = await prisma.auditLog.findMany({
+      where: { objectType: 'CHECKLIST_ITEM', objectId: first.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audits.map((a) => a.action)).toEqual([
+      'CHECKLIST_CHANGED',
+      'CHECKLIST_CHANGED',
+    ]);
+    expect(audits[1]).toMatchObject({
+      actorUserId: alice.id,
+      beforeValue: { isDone: true, version: 2 },
+      afterValue: {
+        isDone: false,
+        version: 3,
+        assignmentId: r.alice.id,
+        taskId,
+        taskVersion: before,
+      },
+    });
+    expect(audits[1].createdAt.toISOString()).toBe(
+      after.lastQualifyingActivityAt,
+    );
+
+    // Thêm vào cuối khi position cuối đã chạm giới hạn INTEGER: 400, không phải 500.
+    await api(app, alice)
+      .post(`/assignments/${r.alice.id}/checklist-items`)
+      .send({ title: 'Cuối danh sách', position: 2147483647 })
+      .expect(201);
+    const overflow = await add(alice, 'Tràn', 400);
+    expect(overflow.body.error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { fields: { position: expect.any(Array) } },
+    });
 
     await api(app, alice)
       .delete(`/checklist-items/${second.id}`)
@@ -307,9 +345,7 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
 
     const { manager, alice, carol, taskId } = await setup(['alice']);
     expect((await task(alice, taskId)).availableActions).toContain('START');
-    expect((await task(carol, taskId)).availableActions).not.toContain(
-      'START',
-    );
+    expect((await task(carol, taskId)).availableActions).not.toContain('START');
     await start(carol, taskId, 403);
     const started = (await start(alice, taskId)).body;
     expect(started).toMatchObject({ status: 'IN_PROGRESS' });
@@ -350,7 +386,10 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
     expect(undone.body.assignment.confirmedAt).toBeNull();
     expect(undone.body.warnings).toEqual([]);
     expect(await auditActions(prisma, r.alice.id)).toEqual(
-      expect.arrayContaining(['ASSIGNMENT_CONFIRMED', 'ASSIGNMENT_UNCONFIRMED']),
+      expect.arrayContaining([
+        'ASSIGNMENT_CONFIRMED',
+        'ASSIGNMENT_UNCONFIRMED',
+      ]),
     );
   });
 
@@ -359,7 +398,10 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
     await start(alice, taskId);
     const progress = await submit(alice, taskId, 422);
     expect(progress.body.error.code).toBe('PROGRESS_NOT_COMPLETE');
-    await prisma.task.update({ where: { id: taskId }, data: { progress: 100 } });
+    await prisma.task.update({
+      where: { id: taskId },
+      data: { progress: 100 },
+    });
     await confirm(alice, r.alice.id);
     const missing = await submit(alice, taskId, 422);
     expect(missing.body.error).toMatchObject({
@@ -414,20 +456,21 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
       'bob',
     ]);
     await start(alice, taskId);
-    await prisma.task.update({ where: { id: taskId }, data: { progress: 100 } });
+    await prisma.task.update({
+      where: { id: taskId },
+      data: { progress: 100 },
+    });
     await confirm(alice, r.alice.id);
     await confirm(bob, r.bob.id);
     const submitted = (await submit(alice, taskId)).body;
 
     const ret = (caller: TestUser, ids: string[], v = submitted.version) =>
-      api(app, caller)
-        .post(`/tasks/${taskId}/return`)
-        .send({
-          reason: 'Thiếu nguồn trích dẫn',
-          progress: 80,
-          reworkAssignmentIds: ids,
-          expectedVersion: v,
-        });
+      api(app, caller).post(`/tasks/${taskId}/return`).send({
+        reason: 'Thiếu nguồn trích dẫn',
+        progress: 80,
+        reworkAssignmentIds: ids,
+        expectedVersion: v,
+      });
     await ret(boss, [r.alice.id]).expect(403);
     await ret(alice, [r.alice.id]).expect(403);
     const invalid = await ret(manager, [r.alice.id, manager.id]).expect(400);
@@ -456,7 +499,10 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
     });
     expect(log.reason).toBe('Thiếu nguồn trích dẫn');
 
-    await prisma.task.update({ where: { id: taskId }, data: { progress: 100 } });
+    await prisma.task.update({
+      where: { id: taskId },
+      data: { progress: 100 },
+    });
     await confirm(alice, r.alice.id);
     const again = (await submit(bob, taskId)).body;
     await api(app, boss)
@@ -467,7 +513,10 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
       .post(`/tasks/${taskId}/approve`)
       .send({ expectedVersion: again.version })
       .expect(200);
-    expect(done.body).toMatchObject({ status: 'DONE', currentReviewSince: null });
+    expect(done.body).toMatchObject({
+      status: 'DONE',
+      currentReviewSince: null,
+    });
     expect(done.body.completedAt).not.toBeNull();
 
     const afterDone = await api(app, manager)
@@ -488,7 +537,10 @@ describe('WP-026 · RACI, checklist, xác nhận và Review với PostgreSQL', (
   it('hủy xác nhận đồng thời với gửi Review: task REVIEW thì mọi R vẫn đã xác nhận', async () => {
     const { alice, bob, taskId, r } = await setup(['alice', 'bob']);
     await start(alice, taskId);
-    await prisma.task.update({ where: { id: taskId }, data: { progress: 100 } });
+    await prisma.task.update({
+      where: { id: taskId },
+      data: { progress: 100 },
+    });
     await confirm(alice, r.alice.id);
     await confirm(bob, r.bob.id);
     const { version } = await task(alice, taskId);
