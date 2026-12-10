@@ -7,6 +7,9 @@ import { getWorkspaceFormOptions } from "@/components/task/workspace-options";
 import { CheckSquare, Users, ShieldAlert, ArrowLeft } from "lucide-react";
 import "@/components/task-crud.css";
 
+// This authenticated page waits for fresh API data before navigation completes.
+export const instant = false;
+
 export default async function NewTaskPage() {
   const workspace = await requireWorkspace();
   const canCreate = await isWorkspaceManager(workspace.id);

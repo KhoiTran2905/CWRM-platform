@@ -11,6 +11,7 @@ import {
 
 const VALID_UUID_1 = "11111111-1111-4111-8111-111111111111";
 const VALID_UUID_2 = "22222222-2222-4222-8222-222222222222";
+const VALID_UUID_3 = "33333333-3333-4333-8333-333333333333";
 
 function baseCreateForm(overrides: Record<string, string | null> = {}): FormData {
   const fd = new FormData();
@@ -279,4 +280,71 @@ test("C34-08 multipart: envelope sai kiểu hoặc JSON hỏng báo lỗi đúng
       if (!result.ok) assert.ok(result.fields[field]);
     }
   }
+});
+
+test("CWRM-45 Create: milestoneId rỗng/omitted bị bỏ, UUID được chọn thì gửi lên", () => {
+  const omitted = prepareCreateTaskPayload(baseCreateForm());
+  assert.equal(omitted.ok, true);
+  if (omitted.ok) {
+    assert.equal("milestoneId" in omitted.input, false);
+    assert.equal(validateTaskCreateInput(omitted.input).ok, true);
+  }
+
+  const empty = prepareCreateTaskPayload(baseCreateForm({ milestoneId: "" }));
+  assert.equal(empty.ok, true);
+  if (empty.ok) assert.equal("milestoneId" in empty.input, false);
+
+  const selected = prepareCreateTaskPayload(
+    baseCreateForm({ milestoneId: VALID_UUID_3 }),
+  );
+  assert.equal(selected.ok, true);
+  if (selected.ok) {
+    assert.equal(selected.input.milestoneId, VALID_UUID_3);
+    assert.equal(validateTaskCreateInput(selected.input).ok, true);
+  }
+});
+
+test("CWRM-45 Patch: milestone không đổi thì bỏ, xóa rõ ràng gửi null, đổi mới gửi ID mới", () => {
+  const unchanged = prepareUpdateTaskPayload(
+    baseUpdateForm({
+      milestoneId: VALID_UUID_3,
+      initialMilestoneId: VALID_UUID_3,
+    }),
+  );
+  assert.equal(unchanged.ok, true);
+  if (unchanged.ok) {
+    assert.equal("milestoneId" in unchanged.input, false);
+    assert.equal(validateTaskUpdateInput(unchanged.input).ok, true);
+  }
+
+  const cleared = prepareUpdateTaskPayload(
+    baseUpdateForm({ milestoneId: "", initialMilestoneId: VALID_UUID_3 }),
+  );
+  assert.equal(cleared.ok, true);
+  if (cleared.ok) {
+    assert.equal(cleared.input.milestoneId, null);
+    const validated = validateTaskUpdateInput(cleared.input);
+    assert.equal(validated.ok, true);
+    if (validated.ok) assert.equal(validated.value.milestoneId, null);
+  }
+
+  const changed = prepareUpdateTaskPayload(
+    baseUpdateForm({
+      milestoneId: VALID_UUID_2,
+      initialMilestoneId: VALID_UUID_3,
+    }),
+  );
+  assert.equal(changed.ok, true);
+  if (changed.ok) {
+    assert.equal(changed.input.milestoneId, VALID_UUID_2);
+    const validated = validateTaskUpdateInput(changed.input);
+    assert.equal(validated.ok, true);
+    if (validated.ok) assert.equal(validated.value.milestoneId, VALID_UUID_2);
+  }
+
+  const noneToNone = prepareUpdateTaskPayload(
+    baseUpdateForm({ milestoneId: "", initialMilestoneId: "" }),
+  );
+  assert.equal(noneToNone.ok, true);
+  if (noneToNone.ok) assert.equal("milestoneId" in noneToNone.input, false);
 });

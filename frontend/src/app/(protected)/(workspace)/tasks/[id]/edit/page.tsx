@@ -11,6 +11,9 @@ import type { Task } from "@/lib/task/types";
 import { ArrowLeft } from "lucide-react";
 import "@/components/task-crud.css";
 
+// This authenticated page waits for fresh API data before navigation completes.
+export const instant = false;
+
 export default async function TaskEditPage({
   params,
 }: {
