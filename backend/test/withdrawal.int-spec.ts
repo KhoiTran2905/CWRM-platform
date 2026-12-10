@@ -638,7 +638,7 @@ describe('WP-024B · Withdrawal và replacement với PostgreSQL', () => {
       }
     });
 
-    it('C49-QA20: deadlock thật của PostgreSQL qua adapter-pg ra P2034, withLeaveRetry chạy lại và thành công', async () => {
+    it('C49-QA20: deadlock thật của PostgreSQL qua adapter-pg ($queryRaw ra P2010, kind TransactionWriteConflict), withLeaveRetry chạy lại và thành công', async () => {
       const { manager, workspaceId, taskId } = await setup(2, ['alice', 'bob']);
       const teamId = (
         await prisma.task.findUniqueOrThrow({ where: { id: taskId } })
