@@ -1,7 +1,31 @@
+import { collectComplete, type CollectedItems } from "@/lib/assignment/pagination";
 import Link from "next/link";
 import { AppShell, PageHeading } from "@/components/app-shell";
-import { requireWorkspace } from "@/lib/auth/server";
+import {
+  accessToken,
+  backendRequest,
+  isWorkspaceManager,
+  requireWorkspace,
+  requireAccount,
+} from "@/lib/auth/server";
 import { getTaskServer as getTask } from "@/lib/task/server";
+import {
+  checkOpenWorkEligibilityServer,
+  listTaskAssignmentsServer,
+  listTaskOpenWorkRequestsServer,
+} from "@/lib/assignment/server";
+import {
+  toAssignmentErrorInfo,
+  type AssignmentErrorInfo,
+  type Assignment,
+  type OpenWorkEligibility,
+  type OpenWorkRequest,
+} from "@/lib/assignment";
+import { DirectAssignmentPanel } from "@/components/assignment/direct-assignment-panel";
+import { WithdrawalPanel } from "@/components/assignment/withdrawal-panel";
+import type { Task as AssignmentTask } from "@/components/task/types";
+import { TaskOpenWorkPanel } from "@/components/open-work/task-open-work-panel";
+import type { Task as ContractTask } from "@/lib/task/contract";
 import { canEditTask, canUpdateRequiredPeople } from "@/lib/task/permissions";
 import { toTaskErrorInfo } from "@/components/task/errors";
 import { TaskErrorPanel } from "@/components/task/task-error-panel";
@@ -53,6 +77,28 @@ function statusBadgeLabel(status: TaskStatus): string {
   }
 }
 
+interface TeamMemberApiItem {
+  userId?: unknown;
+  displayName?: unknown;
+  status?: unknown;
+}
+
+async function loadTeamMembers(
+  teamId: string,
+): Promise<Array<{ userId: string; displayName: string }>> {
+  const token = await accessToken();
+  if (!token) throw new Error("Phiên đăng nhập không còn hiệu lực.");
+  const result = await collectComplete<TeamMemberApiItem>((page, pageSize) =>
+    backendRequest(`/teams/${encodeURIComponent(teamId)}/members?page=${page}&pageSize=${pageSize}`, { token }),
+  );
+  return result.items
+    .filter((member): member is TeamMemberApiItem & { userId: string } =>
+      typeof member.userId === "string" && member.status === "ACTIVE")
+    .map((member) => ({ userId: member.userId, displayName:
+      typeof member.displayName === "string" && member.displayName.trim()
+        ? member.displayName : "Thành viên trong nhóm" }));
+}
+
 // This authenticated page waits for fresh API data before navigation completes.
 export const instant = false;
 
@@ -62,6 +108,7 @@ export default async function TaskDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const workspace = await requireWorkspace();
+  const account = await requireAccount();
   const { id } = await params;
 
   let task: Task | null = null;
@@ -104,6 +151,41 @@ export default async function TaskDetailPage({
   }
 
   const options = await getWorkspaceFormOptions(workspace.id);
+  const canManageAssignments = await isWorkspaceManager(workspace.id);
+
+  let assignments: CollectedItems<Assignment> | null = null;
+  let assignmentsError: AssignmentErrorInfo | null = null;
+  try {
+    assignments = await collectComplete<Assignment>((page, pageSize) => listTaskAssignmentsServer(task.id, { page, pageSize }));
+  } catch (error) {
+    assignmentsError = toAssignmentErrorInfo(error);
+  }
+
+  let eligibility: OpenWorkEligibility | null = null;
+  let eligibilityError: AssignmentErrorInfo | null = null;
+  let openWorkRequests: OpenWorkRequest[] = [];
+  let openWorkRequestsError: AssignmentErrorInfo | null = null;
+
+  if (task.assignmentMode === "OPEN_WORK") {
+    try {
+      eligibility = await checkOpenWorkEligibilityServer(task.id);
+    } catch (error) {
+      eligibilityError = toAssignmentErrorInfo(error);
+    }
+    try {
+      const page = await collectComplete<OpenWorkRequest>((page, pageSize) => listTaskOpenWorkRequestsServer(task.id, { page, pageSize }));
+      openWorkRequests = page.items;
+    } catch (error) {
+      openWorkRequestsError = toAssignmentErrorInfo(error);
+    }
+  }
+
+  let teamMembers: Array<{ userId: string; displayName: string }> = [];
+  let teamMembersError: AssignmentErrorInfo | null = null;
+  if (canManageAssignments) {
+    try { teamMembers = await loadTeamMembers(task.teamId); }
+    catch (error) { teamMembersError = toAssignmentErrorInfo(error); }
+  }
 
   const canEdit = canEditTask(task);
   const canUpdatePeople = canUpdateRequiredPeople(task);
@@ -185,6 +267,35 @@ export default async function TaskDetailPage({
             </div>
           </div>
         </div>
+
+        <div className="task-assignment-layout">
+          <DirectAssignmentPanel
+            task={task as AssignmentTask}
+            initialAssignments={assignments}
+            initialError={assignmentsError ?? teamMembersError}
+            teamMembers={teamMembers}
+            roles={options.roles}
+            canManage={canManageAssignments}
+          />
+
+          {task.assignmentMode === "OPEN_WORK" ? (
+            <TaskOpenWorkPanel
+              task={task as unknown as ContractTask}
+              eligibility={eligibility}
+              requests={openWorkRequests}
+              teamMembers={teamMembers}
+              roles={options.roles}
+              showSlotSummary={false}
+              dataReady={!eligibilityError && !openWorkRequestsError}
+              isManager={canManageAssignments}
+            />
+          ) : null}
+        </div>
+
+
+        <WithdrawalPanel key={task.id} task={task} workspaceId={workspace.id} currentUserId={account.id}
+          isManager={canManageAssignments} members={teamMembers} roles={options.roles}
+          dataReady={!assignmentsError && !teamMembersError && !options.rolesFailed && !options.rolesTruncated} />
 
         {/* Two-column layout */}
         <div className="two-column-layout">
@@ -543,6 +654,16 @@ export default async function TaskDetailPage({
             </details>
           </div>
         </div>
+
+        {(eligibilityError || openWorkRequestsError) && task.assignmentMode === "OPEN_WORK" ? (
+          <div className="task-alert task-alert-warning" role="alert" style={{ marginTop: 16 }}>
+            <span>
+              Chưa tải đầy đủ thông tin nhận việc tự do
+              {eligibilityError ? `: ${eligibilityError.message}` : ""}
+              {openWorkRequestsError ? `: ${openWorkRequestsError.message}` : ""}
+            </span>
+          </div>
+        ) : null}
       </div>
     </AppShell>
   );

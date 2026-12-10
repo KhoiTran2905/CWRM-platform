@@ -22,6 +22,7 @@ export class TeamClientError extends Error {
     public code: string,
     message: string,
     public fields: FieldErrors = {},
+    public details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "TeamClientError";
@@ -39,6 +40,7 @@ async function readResponse<T>(response: Response): Promise<T> {
       failure?.error?.code ?? "API_ERROR",
       failure?.error?.message ?? "Yêu cầu chưa hoàn tất. Vui lòng thử lại.",
       failure?.error?.details?.fields ?? {},
+      failure?.error?.details ?? {},
     );
   }
   return body as T;

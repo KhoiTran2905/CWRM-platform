@@ -15,7 +15,7 @@ export function sameOrigin(request: Request): boolean {
 export function failureResponse(error: unknown): NextResponse {
   if (error instanceof BackendError) {
     return NextResponse.json(
-      { error: { code: error.code, message: error.message, details: { fields: error.fields } } },
+      { error: { code: error.code, message: error.message, details: { ...error.details, fields: error.fields } } },
       { status: error.status },
     );
   }

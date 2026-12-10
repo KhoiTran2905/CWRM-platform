@@ -87,6 +87,7 @@ export interface TaskOpenWork {
 }
 
 export interface Task {
+  myPendingWithdrawal?: { id: string; assignmentId: string; version: number } | null;
   id: string;
   teamId: string;
   teamName: string;
