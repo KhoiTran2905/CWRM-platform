@@ -5,6 +5,7 @@ import { ApiException } from '../common/errors/api.exception.js';
 import { pageArgs, type Page } from '../common/pagination.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AlertListQuery } from './alert.dto.js';
+import { lockTeamRole } from './risk-ai-context.js';
 
 /**
  * Quyền hiện tại của người gọi với chủ thể alert: alert theo task cần TASK_ACCESS (membership workspace ACTIVE,
@@ -89,35 +90,48 @@ export class AlertService {
     };
   }
 
-  /** markAlertRead — SELF: chỉ cập nhật readAt của người gọi, không resolve alert; gọi lại giữ readAt đầu tiên. */
-  async markRead(alertId: string, userId: string) {
-    const alert = await this.prisma.alert.findFirst({
-      where: { AND: [{ id: alertId }, visibleTo(userId)] },
-      select: { recipients: { where: { userId }, select: { id: true } } },
+  /**
+   * markAlertRead — SELF: chỉ cập nhật readAt của người gọi, không resolve alert; gọi lại giữ readAt đầu tiên.
+   * Kiểm quyền và ghi trong cùng transaction, giữ khóa dòng quyền: quyền hay người nhận đổi đồng thời thì trả 404/403
+   * theo trạng thái sau cùng, không ghi sai quyền (C53-RV05).
+   */
+  markRead(alertId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const team = { select: { id: true, workspaceId: true } };
+      const alert = await tx.alert.findUnique({
+        where: { id: alertId },
+        select: {
+          task: { select: { team } },
+          milestone: { select: { team } },
+        },
+      });
+      const owner = alert?.task?.team ?? alert?.milestone?.team;
+      const role = owner
+        ? await lockTeamRole(tx, owner.workspaceId, owner.id, userId)
+        : null;
+      if (!role || (!alert!.task && role !== 'MANAGER'))
+        throw new ApiException('NOT_FOUND', 404, 'Không tìm thấy cảnh báo.');
+      await tx.alertRecipient.updateMany({
+        where: { alertId, userId, readAt: null },
+        data: { readAt: this.clock.now() },
+      });
+      const row = await tx.alertRecipient.findUnique({
+        where: { alertId_userId: { alertId, userId } },
+        select: {
+          alertId: true,
+          userId: true,
+          recipientLabels: true,
+          readAt: true,
+        },
+      });
+      if (!row)
+        throw new ApiException(
+          'FORBIDDEN',
+          403,
+          'Bạn không phải người nhận cảnh báo này.',
+        );
+      return { ...row, readAt: row.readAt?.toISOString() ?? null };
     });
-    if (!alert)
-      throw new ApiException('NOT_FOUND', 404, 'Không tìm thấy cảnh báo.');
-    const [recipient] = alert.recipients;
-    if (!recipient)
-      throw new ApiException(
-        'FORBIDDEN',
-        403,
-        'Bạn không phải người nhận cảnh báo này.',
-      );
-    await this.prisma.alertRecipient.updateMany({
-      where: { id: recipient.id, readAt: null },
-      data: { readAt: this.clock.now() },
-    });
-    const row = await this.prisma.alertRecipient.findUniqueOrThrow({
-      where: { id: recipient.id },
-      select: {
-        alertId: true,
-        userId: true,
-        recipientLabels: true,
-        readAt: true,
-      },
-    });
-    return { ...row, readAt: row.readAt?.toISOString() ?? null };
   }
 }
 

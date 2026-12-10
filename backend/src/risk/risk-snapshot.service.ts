@@ -83,6 +83,19 @@ export function evaluationErrorOf(error: unknown): EvaluationError {
     : 'RISK_EVALUATION_FAILED';
 }
 
+/** ID snapshot mới nhất của từng task; DISTINCT ON vì lịch sử là bất biến và tăng mãi. */
+export async function latestSnapshotIds(
+  tx: Prisma.TransactionClient,
+  taskIds: string[],
+): Promise<string[]> {
+  if (taskIds.length === 0) return [];
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT ON (task_id) id FROM risk_snapshots
+    WHERE task_id = ANY(${taskIds}::uuid[])
+    ORDER BY task_id, evaluated_at DESC, created_at DESC`;
+  return rows.map((row) => row.id);
+}
+
 /** Kết quả đánh giá so sánh được với snapshot đã lưu; giá trị phụ thuộc giờ (remainingHours...) không nằm trong khóa. */
 function outcomeKey(value: {
   riskLevel: string;
@@ -115,10 +128,19 @@ export class RiskSnapshotService
 {
   private readonly logger = new Logger('RiskSnapshot');
   private readonly timers: NodeJS.Timeout[] = [];
+  /**
+   * Lỗi của lần đánh giá gần nhất theo workspace; còn lỗi thì không snapshot nào được coi là hiện hành (C53-RV02).
+   * shortcut: nằm trong bộ nhớ nên chỉ đúng với một instance; chạy nhiều instance thì chuyển thành cột ở workspaces.
+   */
   private readonly lastErrors = new Map<string, EvaluationError>();
+  /** Lỗi khi chưa đọc được danh sách workspace, nên áp cho mọi workspace. */
+  private systemError: EvaluationError | null = null;
+  /** Workspace vừa lỗi: lượt EVENT thành công kế tiếp so cả kết quả theo giờ, vì lượt lỗi có thể là HOURLY. */
+  private readonly recheck = new Set<string>();
   private polling = false;
-  /** Engine thuần của Ban; thuộc tính để test giả lập lỗi toàn engine. */
+  /** Engine thuần của Ban và loader; thuộc tính để test giả lập lỗi toàn lượt đánh giá. */
   readonly engine = evaluateRisk;
+  readonly load = loadWorkspaceRisk;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -156,25 +178,48 @@ export class RiskSnapshotService
   }
 
   private async forEachWorkspace(source: TriggerSource, now: Date) {
-    const workspaces = await this.prisma.workspace.findMany({
-      select: { id: true },
-    });
+    let workspaces: { id: string }[];
+    try {
+      workspaces = await this.prisma.workspace.findMany({
+        select: { id: true },
+      });
+    } catch (error) {
+      // Mất database: hàm chạy từ timer nên phải nuốt lỗi ở đây, nếu không tiến trình sẽ dừng.
+      if (!this.systemError) this.warn('mọi workspace', source, error);
+      this.systemError = 'RISK_EVALUATION_FAILED';
+      return;
+    }
+    if (this.systemError) {
+      // Chưa workspace nào được đánh giá lại: chuyển lỗi chung thành lỗi riêng, gỡ dần khi từng workspace thành công.
+      for (const { id } of workspaces) this.fail(id, source, null);
+      this.systemError = null;
+    }
     for (const { id } of workspaces) {
       try {
         await this.evaluateWorkspace(id, source, now);
         this.lastErrors.delete(id);
+        this.recheck.delete(id);
       } catch (error) {
-        const code = evaluationErrorOf(error);
-        // Lỗi lặp lại mỗi vòng kiểm chỉ ghi log một lần; không tạo snapshot LOW giả.
-        if (this.lastErrors.get(id) !== code)
-          this.logger.warn(
-            `Đánh giá risk workspace ${id} thất bại (${source}): ${code}`,
-            // Chỉ ghi ở log máy chủ; response API không mang chi tiết này.
-            error instanceof Error ? error.stack : String(error),
-          );
-        this.lastErrors.set(id, code);
+        this.fail(id, source, error);
       }
     }
+  }
+
+  private fail(workspaceId: string, source: TriggerSource, error: unknown) {
+    const code = evaluationErrorOf(error);
+    // Lỗi lặp lại mỗi vòng kiểm chỉ ghi log một lần; không tạo snapshot LOW giả.
+    if (error !== null && this.lastErrors.get(workspaceId) !== code)
+      this.warn(`workspace ${workspaceId}`, source, error);
+    this.lastErrors.set(workspaceId, code);
+    this.recheck.add(workspaceId);
+  }
+
+  private warn(target: string, source: TriggerSource, error: unknown) {
+    this.logger.warn(
+      `Đánh giá risk ${target} thất bại (${source}): ${evaluationErrorOf(error)}`,
+      // Chỉ ghi ở log máy chủ; response API không mang chi tiết này.
+      error instanceof Error ? error.stack : String(error),
+    );
   }
 
   /**
@@ -191,7 +236,7 @@ export class RiskSnapshotService
       async (tx) => {
         // Tuần tự hóa các lần đánh giá cùng workspace (vòng kiểm, HOURLY, MANUAL, nhiều instance).
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'risk:' + workspaceId}, 0))`;
-        const loaded = await loadWorkspaceRisk(tx, workspaceId, now);
+        const loaded = await this.load(tx, workspaceId, now);
         const results = this.engine(loaded.input);
         const latest = await this.latestByTask(
           tx,
@@ -207,7 +252,7 @@ export class RiskSnapshotService
           )
             return true;
           return (
-            source === 'HOURLY' &&
+            (source === 'HOURLY' || this.recheck.has(workspaceId)) &&
             outcomeKey({
               ...previous,
               gaps: previous.gaps.map((g) => ({
@@ -314,17 +359,38 @@ export class RiskSnapshotService
     taskIds: string[],
   ): Promise<Map<string, SnapshotRow>> {
     const rows = await tx.riskSnapshot.findMany({
-      where: { taskId: { in: taskIds } },
-      orderBy: [{ taskId: 'asc' }, ...LATEST_ORDER],
-      distinct: ['taskId'],
+      where: { id: { in: await latestSnapshotIds(tx, taskIds) } },
       select: SNAPSHOT_SELECT,
     });
     return new Map(rows.map((row) => [row.taskId, row]));
   }
 
   /**
-   * Snapshot gần nhất của task và currentness tại thời điểm đọc: current khi đánh giá lại hiện tại thành công
-   * và fingerprint dữ liệu hiện tại khớp snapshot. Đọc trong tx của caller.
+   * Điều kiện hiện hành tại thời điểm đọc: lần đánh giá gần nhất không lỗi và engine chạy được trên dữ liệu hiện tại.
+   * tasks null khi có lỗi: khi đó không snapshot nào là hiện hành.
+   */
+  async currentInputs(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    now = this.clock.now(),
+  ): Promise<{
+    tasks: WorkspaceRisk['tasks'] | null;
+    evaluationError: EvaluationError | null;
+  }> {
+    const recorded = this.systemError ?? this.lastErrors.get(workspaceId);
+    if (recorded) return { tasks: null, evaluationError: recorded };
+    const loaded = await this.load(tx, workspaceId, now);
+    try {
+      this.engine(loaded.input);
+    } catch (error) {
+      return { tasks: null, evaluationError: evaluationErrorOf(error) };
+    }
+    return { tasks: loaded.tasks, evaluationError: null };
+  }
+
+  /**
+   * Snapshot gần nhất của task và currentness: current khi currentInputs không lỗi và fingerprint dữ liệu hiện tại
+   * khớp snapshot. Đọc trong tx của caller; lỗi đọc dữ liệu được ném ra để caller không commit một tx đã hỏng.
    */
   async currentState(
     tx: Prisma.TransactionClient,
@@ -336,31 +402,42 @@ export class RiskSnapshotService
     isCurrent: boolean;
     evaluationError: EvaluationError | null;
   }> {
-    const [snapshot] = await tx.riskSnapshot.findMany({
-      where: { taskId },
-      orderBy: LATEST_ORDER,
-      take: 1,
-      select: SNAPSHOT_SELECT,
-    });
-    const loaded = await loadWorkspaceRisk(tx, workspaceId, now);
-    let evaluationError: EvaluationError | null = null;
-    try {
-      this.engine(loaded.input);
-    } catch (error) {
-      evaluationError = evaluationErrorOf(error);
-    }
+    const snapshot = await this.latestSnapshot(tx, taskId);
+    const { tasks, evaluationError } = await this.currentInputs(
+      tx,
+      workspaceId,
+      now,
+    );
     const isCurrent =
       !!snapshot &&
-      evaluationError === null &&
-      snapshot.inputFingerprint === loaded.tasks.get(taskId)?.fingerprint;
-    return { snapshot: snapshot ?? null, isCurrent, evaluationError };
+      snapshot.inputFingerprint === tasks?.get(taskId)?.fingerprint;
+    return { snapshot, isCurrent, evaluationError };
+  }
+
+  private latestSnapshot(
+    tx: Prisma.TransactionClient,
+    taskId: string,
+  ): Promise<SnapshotRow | null> {
+    return tx.riskSnapshot.findFirst({
+      where: { taskId },
+      orderBy: LATEST_ORDER,
+      select: SNAPSHOT_SELECT,
+    });
   }
 
   /** getCurrentTaskRisk — TASK_ACCESS ở guard. */
   async getCurrent(taskId: string, workspaceId: string, viewer: RiskViewer) {
-    const state = await this.prisma.$transaction((tx) =>
-      this.currentState(tx, taskId, workspaceId),
-    );
+    const state = await this.prisma
+      .$transaction((tx) => this.currentState(tx, taskId, workspaceId))
+      .catch(async (error: unknown) => {
+        // Không đọc được dữ liệu đầu vào: vẫn trả snapshot gần nhất, nhưng không phải hiện hành.
+        this.warn(`workspace ${workspaceId} (khi đọc)`, 'EVENT', error);
+        return {
+          snapshot: await this.latestSnapshot(this.prisma, taskId),
+          isCurrent: false,
+          evaluationError: evaluationErrorOf(error),
+        };
+      });
     return {
       ...(state.snapshot
         ? { snapshot: formatSnapshot(state.snapshot, viewer) }
@@ -414,22 +491,19 @@ export class RiskSnapshotService
         taskId,
       );
     } catch (error) {
+      this.fail(workspaceId, 'MANUAL', error);
       if (error instanceof RiskInputError)
         throw inputInvalid(
           error.field,
           'Dữ liệu đầu vào Risk Engine thiếu hoặc sai miền.',
         );
-      if (error instanceof ApiException) throw error;
-      this.logger.error(
-        `Đánh giá risk MANUAL task ${taskId} thất bại`,
-        error instanceof Error ? error.stack : undefined,
-      );
       throw new ApiException(
         'RISK_EVALUATION_FAILED',
         503,
         'Risk Engine không hoàn tất; snapshot cũ không được coi là hiện hành.',
       );
     }
+    this.lastErrors.delete(workspaceId);
     const snapshot = saved.get(taskId);
     if (!snapshot)
       throw inputInvalid('status', 'Task DONE không được đánh giá risk.');

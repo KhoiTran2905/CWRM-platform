@@ -137,10 +137,7 @@ export class RiskAiContext {
   }
 }
 
-/**
- * TASK_ACCESS hiện tại (cùng ngữ nghĩa WorkspacePermissionGuard): membership workspace ACTIVE; Member còn cần
- * team membership ACTIVE. Giữ FOR SHARE trên các dòng quyền tới khi commit; writer đổi role/status khóa FOR UPDATE.
- */
+/** TASK_ACCESS hiện tại trên task của scope; scope lệch workspace hoặc team thì không có quyền. */
 async function taskAccessRole(
   tx: Prisma.TransactionClient,
   scope: RiskAiCallerScope,
@@ -154,13 +151,26 @@ async function taskAccessRole(
     task.team_id !== scope.teamId
   )
     return null;
+  return lockTeamRole(tx, scope.workspaceId, scope.teamId, scope.userId);
+}
+
+/**
+ * TASK_ACCESS hiện tại (cùng ngữ nghĩa WorkspacePermissionGuard): membership workspace ACTIVE; Member còn cần
+ * team membership ACTIVE. Giữ FOR SHARE trên các dòng quyền tới khi commit; writer đổi role/status khóa FOR UPDATE.
+ */
+export async function lockTeamRole(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  teamId: string,
+  userId: string,
+): Promise<Role | null> {
   const [membership] = await tx.$queryRaw<{ role: Role; status: string }[]>`
     SELECT role::text AS role, status::text AS status FROM workspace_memberships
-    WHERE workspace_id = ${scope.workspaceId}::uuid AND user_id = ${scope.userId}::uuid FOR SHARE`;
+    WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid FOR SHARE`;
   if (membership?.status !== 'ACTIVE') return null;
   if (membership.role === 'MANAGER') return 'MANAGER';
   const [team] = await tx.$queryRaw<{ status: string }[]>`
     SELECT status::text AS status FROM team_memberships
-    WHERE team_id = ${scope.teamId}::uuid AND user_id = ${scope.userId}::uuid FOR SHARE`;
+    WHERE team_id = ${teamId}::uuid AND user_id = ${userId}::uuid FOR SHARE`;
   return team?.status === 'ACTIVE' ? 'MEMBER' : null;
 }

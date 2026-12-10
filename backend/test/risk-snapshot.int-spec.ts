@@ -303,6 +303,107 @@ describe('WP-037 · Risk snapshot, currentness, redaction và Risk Context cho A
     expect(await prisma.riskSnapshot.count()).toBe(1);
   });
 
+  it('C53-RV02: sau lần đánh giá lỗi, snapshot cũ không hiện hành dù đọc lại chạy được; đánh giá lại thành công thì phục hồi', async () => {
+    const { manager, taskId } = await setup();
+    await risk.pollEvents();
+    const before = (await current(manager, taskId)).body;
+    expect(before.isCurrent).toBe(true);
+    const rows = await prisma.riskSnapshot.count();
+
+    const expectStale = async () => {
+      vi.restoreAllMocks();
+      const stale = (await current(manager, taskId)).body;
+      expect(stale).toMatchObject({
+        isCurrent: false,
+        evaluationError: 'RISK_EVALUATION_FAILED',
+        snapshot: { id: before.snapshot.id },
+      });
+      expect(JSON.stringify(stale)).not.toContain('bi-mat-noi-bo');
+      const task = await api(app, manager).get(`/tasks/${taskId}`).expect(200);
+      expect(task.body.risk).toMatchObject({
+        snapshotId: before.snapshot.id,
+        isCurrent: false,
+      });
+      expect(await prisma.riskSnapshot.count()).toBe(rows);
+    };
+    const expectRecovered = async () => {
+      await risk.pollEvents();
+      expect((await current(manager, taskId)).body).toMatchObject({
+        isCurrent: true,
+        evaluationError: null,
+      });
+    };
+    const boom = () => {
+      throw new Error('bi-mat-noi-bo');
+    };
+
+    // Engine lỗi.
+    vi.spyOn(risk, 'engine').mockImplementation(boom);
+    await risk.runHourly();
+    await expectStale();
+    await expectRecovered();
+    // Tải dữ liệu đầu vào lỗi.
+    vi.spyOn(risk, 'load').mockImplementation(boom);
+    await risk.pollEvents();
+    await expectStale();
+    await expectRecovered();
+    // Transaction lỗi.
+    vi.spyOn(prisma, '$transaction').mockRejectedValue(
+      new Error('bi-mat-noi-bo'),
+    );
+    await risk.pollEvents();
+    await expectStale();
+    await expectRecovered();
+    // Mất database khi đọc danh sách workspace: không ném lỗi ra timer.
+    vi.spyOn(prisma.workspace, 'findMany').mockRejectedValue(
+      new Error('bi-mat-noi-bo'),
+    );
+    await expect(risk.pollEvents()).resolves.toBeUndefined();
+    await expectStale();
+    await expectRecovered();
+
+    // MANUAL lỗi cũng làm snapshot cũ mất hiện hành; MANUAL thành công thì phục hồi.
+    vi.spyOn(risk, 'engine').mockImplementation(boom);
+    await api(app, manager).post(`/tasks/${taskId}/risk-snapshots`).expect(503);
+    await expectStale();
+    await api(app, manager).post(`/tasks/${taskId}/risk-snapshots`).expect(200);
+    expect((await current(manager, taskId)).body).toMatchObject({
+      isCurrent: true,
+      evaluationError: null,
+    });
+
+    // Lỗi tải dữ liệu đúng lúc đọc: vẫn trả snapshot gần nhất, không hiện hành, không 500.
+    vi.spyOn(risk, 'load').mockImplementation(boom);
+    expect((await current(manager, taskId)).body).toMatchObject({
+      isCurrent: false,
+      evaluationError: 'RISK_EVALUATION_FAILED',
+      snapshot: { taskId },
+    });
+  });
+
+  it('C53-RV02: lượt HOURLY lỗi thì lượt EVENT phục hồi kế tiếp bù kết quả đổi theo giờ', async () => {
+    const { manager, taskId } = await setup();
+    await prisma.task.update({
+      where: { id: taskId },
+      data: {
+        status: 'IN_PROGRESS',
+        currentInProgressSince: new Date(),
+        deadlineAt: new Date(Date.now() + 30 * 24 * HOUR),
+      },
+    });
+    await risk.pollEvents();
+    const later = new Date(Date.now() + 73 * HOUR);
+    vi.spyOn(risk, 'engine').mockImplementation(() => {
+      throw new Error('engine down');
+    });
+    await risk.runHourly(later);
+    vi.restoreAllMocks();
+    await risk.pollEvents(later);
+    expect(
+      (await current(manager, taskId)).body.snapshot.triggeredRules,
+    ).toContain('R13');
+  });
+
   it('Risk Context cho AI: chỉ snapshot hiện hành, evidence đã lọc theo người gọi, khóa visibility theo quyền hiện tại', async () => {
     const { manager, alice, bob, outsider, workspaceId, teamId, taskId } =
       await setup();

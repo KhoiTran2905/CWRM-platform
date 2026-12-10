@@ -22,6 +22,9 @@ interface DesiredAlert {
   recipients: Map<string, Label[]>;
 }
 
+const rank = (level: string | null) =>
+  ['LOW', 'MEDIUM', 'HIGH'].indexOf(level ?? '');
+
 const alertKey = (a: {
   type: string;
   taskId: string | null;
@@ -178,6 +181,12 @@ export async function reconcileAlerts(
           currentSnapshotId: target.currentSnapshotId,
           updatedAt: now,
         },
+      });
+    // S11: mức tăng là tình huống mới nên người đã đọc thấy lại là chưa đọc; đổi snapshot mà không tăng mức thì không (C53-RV04).
+    if (rank(target.riskLevel) > rank(alert.riskLevel))
+      await tx.alertRecipient.updateMany({
+        where: { alertId: alert.id },
+        data: { readAt: null },
       });
     // Người nhận theo A/R/Manager hiện tại; readAt của người còn nhận được giữ nguyên.
     for (const row of alert.recipients) {

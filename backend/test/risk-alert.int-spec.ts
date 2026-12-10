@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RiskSnapshotService } from '../src/risk/risk-snapshot.service.js';
 import { clearPublicTables, createIntegrationApp } from './int-test-helpers.js';
@@ -302,4 +303,97 @@ describe('WP-037 · Alert RISK, EARLY_DEPENDENCY, MILESTONE_CONFIRMATION và API
     });
     expect((await alerts(alice)).total).toBe(0);
   });
+
+  it('C53-RV04: mức MEDIUM tăng HIGH sau khi đã đọc thì chưa đọc trở lại; chỉ đổi snapshot thì giữ readAt', async () => {
+    const { manager, alice, taskId } = await setup();
+    const patch = async (change: object) => {
+      const { version } = await prisma.task.findUniqueOrThrow({
+        where: { id: taskId },
+      });
+      await api(app, manager)
+        .patch(`/tasks/${taskId}`)
+        .send({ ...change, expectedVersion: version })
+        .expect(200);
+      await risk.pollEvents();
+    };
+    const only = async (who: TestUser) => (await alerts(who)).items[0]!;
+
+    await patch({ priority: 'MEDIUM' });
+    const first = await only(alice);
+    expect(first).toMatchObject({ riskLevel: 'MEDIUM', unread: true });
+    await api(app, alice).post(`/alerts/${first.id}/read`).expect(200);
+
+    await patch({ priority: 'LOW' });
+    const sameLevel = await only(alice);
+    expect(sameLevel).toMatchObject({
+      id: first.id,
+      riskLevel: 'MEDIUM',
+      unread: false,
+    });
+    expect(sameLevel.currentSnapshotId).not.toBe(first.currentSnapshotId);
+
+    await patch({ priority: 'CRITICAL' });
+    expect(await only(alice)).toMatchObject({
+      id: first.id,
+      riskLevel: 'HIGH',
+      status: 'OPEN',
+      resolvedAt: null,
+      unread: true,
+    });
+
+    // Giảm mức không làm alert đã đọc thành chưa đọc.
+    await api(app, alice).post(`/alerts/${first.id}/read`).expect(200);
+    await patch({ priority: 'LOW' });
+    expect(await only(alice)).toMatchObject({
+      riskLevel: 'MEDIUM',
+      unread: false,
+    });
+  });
+
+  it.each([
+    [
+      'mất quyền team',
+      404,
+      (tx: Prisma.TransactionClient, _alertId: string, userId: string) =>
+        tx.teamMembership.updateMany({
+          where: { userId },
+          data: { status: 'INACTIVE' },
+        }),
+    ],
+    [
+      'không còn là người nhận',
+      403,
+      (tx: Prisma.TransactionClient, alertId: string, userId: string) =>
+        tx.alertRecipient.deleteMany({ where: { alertId, userId } }),
+    ],
+  ] as const)(
+    'C53-RV05: %s đồng thời với mark-read thì trả %i, không ghi readAt',
+    async (_, status, revoke) => {
+      const { alice } = await setup();
+      await risk.pollEvents();
+      const alertId = (await alerts(alice)).items[0]!.id;
+      let pending!: Promise<{ status: number }>;
+      await prisma.$transaction(async (tx) => {
+        await revoke(tx, alertId, alice.id);
+        pending = api(app, alice)
+          .post(`/alerts/${alertId}/read`)
+          .then((res) => res);
+        // Chỉ commit khi mark-read đã chờ đúng dòng đang bị khóa.
+        for (let i = 0; ; i++) {
+          const [{ n }] = await prisma.$queryRaw<[{ n: number }]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          if (n > 0) break;
+          if (i > 100) throw new Error('mark-read không chờ khóa');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      });
+      expect((await pending).status).toBe(status);
+      expect(
+        await prisma.alertRecipient.count({
+          where: { alertId, userId: alice.id, readAt: { not: null } },
+        }),
+      ).toBe(0);
+    },
+  );
 });
