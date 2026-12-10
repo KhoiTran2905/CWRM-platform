@@ -495,4 +495,53 @@ describe('WP-037 · Risk snapshot, currentness, redaction và Risk Context cho A
       riskLevel: null,
     });
   });
+
+  it('GET /risk-rules: AUTHENTICATED, không cần thuộc workspace nào; đủ R01–R13 và cùng ruleVersion với engine', async () => {
+    await api(app).get('/risk-rules').expect(401);
+    const newcomer = await user(app, 'new@example.com', 'Người mới');
+    const { body } = await api(app, newcomer).get('/risk-rules').expect(200);
+
+    type Rule = {
+      ruleId: string;
+      boostable: boolean;
+      baseLevel: string;
+      ruleVersion: string;
+    };
+    const rules = body.rules as Rule[];
+    expect(rules.map((r) => r.ruleId)).toEqual(
+      Array.from(
+        { length: 13 },
+        (_, i) => `R${String(i + 1).padStart(2, '0')}`,
+      ),
+    );
+    expect(rules.filter((r) => r.boostable).map((r) => r.ruleId)).toEqual([
+      'R03',
+      'R05',
+      'R07',
+      'R08',
+      'R10',
+      'R12',
+    ]);
+    expect(
+      rules.filter((r) => r.baseLevel === 'HIGH').map((r) => r.ruleId),
+    ).toEqual(['R01', 'R02', 'R04', 'R06', 'R11']);
+    expect(Object.keys(rules[0]).sort()).toEqual([
+      'baseLevel',
+      'boostable',
+      'condition',
+      'name',
+      'ruleId',
+      'ruleVersion',
+    ]);
+
+    // Snapshot thật do engine tạo mang cùng ruleVersion với danh mục.
+    const { manager, taskId } = await setup();
+    const evaluated = await api(app, manager)
+      .post(`/tasks/${taskId}/risk-snapshots`)
+      .expect(200);
+    expect(body.ruleVersion).toBe(evaluated.body.snapshot.ruleVersion);
+    expect(new Set(rules.map((r) => r.ruleVersion))).toEqual(
+      new Set([body.ruleVersion]),
+    );
+  });
 });
