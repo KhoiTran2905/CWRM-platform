@@ -22,7 +22,7 @@ export type WorkspacePermission =
 
 /**
  * Nơi lấy id để tìm workspace: workspaceId trên đường dẫn, workspaceId trên query (GET /tasks),
- * hoặc id của team/role/skill/task/milestone trên đường dẫn.
+ * hoặc id của team/role/skill/task/milestone/assignment trên đường dẫn.
  */
 export type WorkspaceScope =
   | 'workspace'
@@ -31,7 +31,13 @@ export type WorkspaceScope =
   | 'role'
   | 'skill'
   | 'task'
-  | 'milestone';
+  | 'milestone'
+  | 'assignment'
+  | 'openWorkRequest'
+  | 'withdrawalRequest'
+  | 'checklistItem'
+  | 'blocker'
+  | 'dependency';
 
 export interface PermissionRequirement {
   permission: WorkspacePermission;

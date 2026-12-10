@@ -324,6 +324,10 @@ export default async function TaskDetailPage({
                   <strong>{task.teamName}</strong>
                 </div>
                 <div>
+                  <span>Milestone</span>
+                  <strong>{task.milestoneName ?? "Chưa gắn milestone"}</strong>
+                </div>
+                <div>
                   <span>Hạn hoàn thành (GMT+7)</span>
                   <strong>{formatDateTimeVn(task.deadlineAt)}</strong>
                 </div>

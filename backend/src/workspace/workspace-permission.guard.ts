@@ -21,6 +21,12 @@ const SCOPE_PARAM: Record<WorkspaceScope, string> = {
   skill: 'skillId',
   task: 'taskId',
   milestone: 'milestoneId',
+  assignment: 'assignmentId',
+  openWorkRequest: 'requestId',
+  withdrawalRequest: 'requestId',
+  checklistItem: 'itemId',
+  blocker: 'blockerId',
+  dependency: 'dependencyId',
 };
 
 const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
@@ -31,6 +37,12 @@ const NOT_FOUND_MESSAGE: Record<WorkspaceScope, string> = {
   skill: 'Không tìm thấy skill được yêu cầu.',
   task: 'Không tìm thấy task được yêu cầu.',
   milestone: 'Không tìm thấy milestone được yêu cầu.',
+  assignment: 'Không tìm thấy assignment được yêu cầu.',
+  openWorkRequest: 'Không tìm thấy request Open Work được yêu cầu.',
+  withdrawalRequest: 'Không tìm thấy yêu cầu rút việc được yêu cầu.',
+  checklistItem: 'Không tìm thấy mục checklist được yêu cầu.',
+  blocker: 'Không tìm thấy blocker được yêu cầu.',
+  dependency: 'Không tìm thấy dependency được yêu cầu.',
 };
 
 /** Workspace chứa tài nguyên, và team chứa tài nguyên nếu tài nguyên thuộc một team (team, task, milestone). */
@@ -159,7 +171,93 @@ export class WorkspacePermissionGuard implements CanActivate {
           select: { teamId: true, team: { select } },
         });
         return milestone
-          ? { workspaceId: milestone.team.workspaceId, teamId: milestone.teamId }
+          ? {
+              workspaceId: milestone.team.workspaceId,
+              teamId: milestone.teamId,
+            }
+          : undefined;
+      }
+      case 'assignment': {
+        const assignment = await this.prisma.assignment.findUnique({
+          where: { id },
+          select: { task: { select: { teamId: true, team: { select } } } },
+        });
+        return assignment
+          ? {
+              workspaceId: assignment.task.team.workspaceId,
+              teamId: assignment.task.teamId,
+            }
+          : undefined;
+      }
+      case 'openWorkRequest': {
+        const request = await this.prisma.openWorkRequest.findUnique({
+          where: { id },
+          select: { task: { select: { teamId: true, team: { select } } } },
+        });
+        return request
+          ? {
+              workspaceId: request.task.team.workspaceId,
+              teamId: request.task.teamId,
+            }
+          : undefined;
+      }
+      case 'withdrawalRequest': {
+        const request = await this.prisma.withdrawalRequest.findUnique({
+          where: { id },
+          select: {
+            assignment: {
+              select: { task: { select: { teamId: true, team: { select } } } },
+            },
+          },
+        });
+        return request
+          ? {
+              workspaceId: request.assignment.task.team.workspaceId,
+              teamId: request.assignment.task.teamId,
+            }
+          : undefined;
+      }
+      case 'checklistItem': {
+        const item = await this.prisma.checklistItem.findUnique({
+          where: { id },
+          select: {
+            assignment: {
+              select: { task: { select: { teamId: true, team: { select } } } },
+            },
+          },
+        });
+        return item
+          ? {
+              workspaceId: item.assignment.task.team.workspaceId,
+              teamId: item.assignment.task.teamId,
+            }
+          : undefined;
+      }
+      case 'blocker': {
+        const blocker = await this.prisma.blocker.findUnique({
+          where: { id },
+          select: { task: { select: { teamId: true, team: { select } } } },
+        });
+        return blocker
+          ? {
+              workspaceId: blocker.task.team.workspaceId,
+              teamId: blocker.task.teamId,
+            }
+          : undefined;
+      }
+      case 'dependency': {
+        // Quyền theo successor: dependency được tạo và gỡ trên task successor.
+        const dependency = await this.prisma.taskDependency.findUnique({
+          where: { id },
+          select: {
+            successor: { select: { teamId: true, team: { select } } },
+          },
+        });
+        return dependency
+          ? {
+              workspaceId: dependency.successor.team.workspaceId,
+              teamId: dependency.successor.teamId,
+            }
           : undefined;
       }
     }

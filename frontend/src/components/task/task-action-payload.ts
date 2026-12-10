@@ -203,6 +203,7 @@ export function prepareCreateTaskPayload(
   const fields: Record<string, string[]> = {};
   const teamId = text(formData, "teamId");
   const accountableUserId = text(formData, "accountableUserId");
+  const milestoneId = text(formData, "milestoneId");
   const title = parseTitle(formData, fields);
   const description = parseCreateDescription(formData, fields);
   const priority = parsePriority(formData, fields);
@@ -236,6 +237,7 @@ export function prepareCreateTaskPayload(
       title,
       ...(description === undefined ? {} : { description }),
       accountableUserId,
+      ...(milestoneId ? { milestoneId } : {}),
       priority,
       deadlineAt,
       deadlineType,
@@ -259,6 +261,8 @@ export function prepareUpdateTaskPayload(
   const expectedVersion = parseExpectedVersion(formData, fields);
   const title = parseTitle(formData, fields);
   const description = parseUpdateDescription(formData, fields);
+  const milestoneId = text(formData, "milestoneId");
+  const initialMilestoneId = text(formData, "initialMilestoneId");
   const priority = parsePriority(formData, fields);
   const deadlineAt = parseDeadline(formData, fields);
   const initialDeadlineAt = text(formData, "initialDeadlineAt");
@@ -285,12 +289,20 @@ export function prepareUpdateTaskPayload(
     }
   }
 
+  // Chỉ gửi milestoneId khi thực sự đổi. Bỏ chọn milestone đang có gửi null;
+  // giữ nguyên thì không gửi để backend coi là no-op.
+  let milestonePatch: string | null | undefined;
+  if (milestoneId !== initialMilestoneId) {
+    milestonePatch = milestoneId === "" ? null : milestoneId;
+  }
+
   return {
     ok: true,
     input: {
       expectedVersion,
       title,
       ...(description === undefined ? {} : { description }),
+      ...(milestonePatch === undefined ? {} : { milestoneId: milestonePatch }),
       priority,
       ...(deadlineUnchanged ? {} : { deadlineAt }),
       deadlineType,
