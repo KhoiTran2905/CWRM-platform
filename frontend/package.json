@@ -7,7 +7,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-transform-types --import ./scripts/register-ts.mjs --test src/lib/task/task.test.ts src/components/task/task-form-state.test.ts src/components/task/task-action-payload.test.ts src/components/task/workspace-options.test.ts src/lib/team/server.test.ts src/lib/milestone/milestone.test.ts src/components/task/milestone-errors.test.ts src/components/milestone/milestone-form-state.test.ts src/lib/assignment/assignment.test.ts src/lib/assignment/pagination.test.ts src/lib/assignment/withdrawal.test.ts src/lib/team/membership-errors.test.ts src/lib/raci/validation.test.ts src/lib/execution/validation.test.ts"
+    "test": "node --experimental-transform-types --import ./scripts/register-ts.mjs --test src/lib/task/task.test.ts src/components/task/task-form-state.test.ts src/components/task/task-action-payload.test.ts src/components/task/errors.test.ts src/components/task/workspace-options.test.ts src/lib/team/server.test.ts src/lib/milestone/milestone.test.ts src/components/task/milestone-errors.test.ts src/components/milestone/milestone-form-state.test.ts src/lib/assignment/assignment.test.ts src/lib/assignment/pagination.test.ts src/lib/assignment/withdrawal.test.ts src/lib/team/membership-errors.test.ts src/lib/raci/validation.test.ts src/lib/execution/validation.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.77.0",
