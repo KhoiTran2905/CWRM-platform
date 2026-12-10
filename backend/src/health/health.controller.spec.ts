@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ApiException } from '../common/errors/api.exception.js';
 import { failureReason, HealthController } from './health.controller.js';
 
@@ -21,30 +22,58 @@ describe('HealthController', () => {
     } satisfies Partial<ApiException>);
   });
 
-  it('lấy nguyên nhân từ driverAdapterError của Prisma thay vì dòng trống đầu message', () => {
-    const error = Object.assign(
-      new Error(
-        '\nInvalid `prisma.$queryRaw()` invocation:\n\n\nRaw query failed. Code: `28P01`. Message: `password authentication failed`',
-      ),
-      {
-        code: 'P2010',
-        meta: {
-          driverAdapterError: {
-            cause: {
-              kind: 'AuthenticationFailed',
-              originalCode: '28P01',
-              user: 'cwrm',
-            },
-          },
-        },
-      },
-    );
-    expect(failureReason(error)).toBe('AuthenticationFailed 28P01 P2010');
+  const adapterError = (cause: object, code = 'P2010') =>
+    Object.assign(new Error('\nInvalid call:\n\npassword=mat-khau-gia'), {
+      code,
+      meta: { driverAdapterError: { cause } },
+    });
+
+  it('log ghi nguyên nhân đã phân loại, mã SQLSTATE và mã Prisma', () => {
     expect(
       failureReason(
-        new Error("\nInvalid call:\n\nCan't reach database server"),
+        adapterError({ kind: 'AuthenticationFailed', originalCode: '28P01' }),
       ),
-    ).toBe("Can't reach database server");
-    expect(failureReason('x')).toBe('lỗi không xác định');
+    ).toBe('AuthenticationFailed (sai thông tin đăng nhập) 28P01 P2010');
+    expect(
+      failureReason(
+        adapterError({ kind: 'DatabaseNotReachable', host: '10.0.0.1' }),
+      ),
+    ).toBe(
+      'DatabaseNotReachable (không kết nối được máy chủ cơ sở dữ liệu) P2010',
+    );
   });
+
+  it.each([
+    ['message chứa URL', new Error('x\npostgresql://cwrm:mat-khau-gia@db/x')],
+    ['chuỗi bị ném', 'postgresql://cwrm:mat-khau-gia@db/x'],
+    ['undefined', undefined],
+    ['kind lạ', adapterError({ kind: 'mat-khau-gia' })],
+    ['kind kế thừa của Object', adapterError({ kind: 'constructor' })],
+    ['code lạ', adapterError({}, 'mat-khau-gia')],
+    [
+      'originalCode lạ',
+      adapterError({ kind: 'SocketTimeout', originalCode: 'mat-khau-gia' }),
+    ],
+  ])(
+    'H54-RV01: %s không lộ credential ra log và response 503',
+    async (_, error) => {
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const controller = new HealthController({
+        $queryRaw: vi.fn().mockRejectedValue(error),
+      } as never);
+      const response = await controller.check().catch((e: unknown) => e);
+
+      expect(response).toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Dịch vụ cơ sở dữ liệu hiện không khả dụng.',
+      });
+      expect(warn).toHaveBeenCalledOnce();
+      expect(JSON.stringify([warn.mock.calls, response])).not.toMatch(
+        /mat-khau-gia|cwrm/,
+      );
+      warn.mockRestore();
+    },
+  );
 });
