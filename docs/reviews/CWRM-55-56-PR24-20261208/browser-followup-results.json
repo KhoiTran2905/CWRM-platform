@@ -1,0 +1,83 @@
+{
+  "ranAt": "2026-12-07T17:28:19.727Z",
+  "backend": "276576a0db6dbc2a8ed86eea738f6223fe7224be",
+  "tasks": [
+    "0b964612-90eb-49da-809d-75602624484c",
+    "1c572c87-9437-45e3-b9d9-98c40ab3be81",
+    "0c4701b4-1628-4dcf-951e-07298f5de6aa"
+  ],
+  "results": [
+    {
+      "name": "UI-02 Direct POST and slot",
+      "pass": true,
+      "details": {
+        "http": 201,
+        "noticeVisible": true
+      }
+    },
+    {
+      "name": "UI-02 success notice survives refresh",
+      "pass": true,
+      "details": {
+        "text": "PHÂN CÔNG\n\nNgười thực hiện và vị trí\nVị trí đang dùng\n1/1\nCòn trống 0 vị trí\nĐã nhận việc\n0\nChờ phản hồi\n1\nĐã gửi lời mời nhận việc. Các vị trí đang chờ phản hồi sẽ được giữ chỗ.\nChờ phản hồi\nGiao trực tiếp\n\nChuyên viên nội dung · Chờ phản hồi\n\nMở công việc\nHủy lời mời\nĐổi vai trò"
+      }
+    },
+    {
+      "name": "Accept UI creates R without auto-start",
+      "pass": true,
+      "details": {
+        "taskVersion": 3,
+        "status": "TO_DO"
+      }
+    },
+    {
+      "name": "Stale assignment version does not overwrite",
+      "pass": true,
+      "details": {
+        "status": 409,
+        "code": "VERSION_CONFLICT"
+      }
+    },
+    {
+      "name": "Member has no Manager assignment control",
+      "pass": true
+    },
+    {
+      "name": "Open Work pending does not reserve a slot",
+      "pass": true,
+      "details": {
+        "occupiedSlots": 0
+      }
+    },
+    {
+      "name": "Approve UI fills task and closes Open Work",
+      "pass": true,
+      "details": {
+        "state": "CLOSED",
+        "closedReason": "FILLED"
+      }
+    },
+    {
+      "name": "Concurrent direct claims only one winner",
+      "pass": true,
+      "details": {
+        "statuses": [
+          201,
+          409
+        ],
+        "occupiedSlots": 1
+      }
+    },
+    {
+      "name": "My Work mobile overflow",
+      "pass": true,
+      "details": {
+        "overflow": 0
+      }
+    },
+    {
+      "name": "Open Work real pagination route",
+      "pass": true
+    }
+  ]
+}

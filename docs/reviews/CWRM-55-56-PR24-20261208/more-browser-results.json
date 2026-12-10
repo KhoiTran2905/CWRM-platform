@@ -1,0 +1,63 @@
+{
+  "ranAt": "2026-12-07T17:28:19.977Z",
+  "tasks": [
+    "67a90cdd-3bc2-470c-a487-a58da3342b3b",
+    "cb20cfe3-3a6e-4b31-881d-462c08766020",
+    "3eec1d60-fc7a-4c84-b6dd-157faf609f3c",
+    "3ba97cf0-da3a-4f13-b94a-94290197a350"
+  ],
+  "results": [
+    {
+      "name": "Decline UI without reason releases slot",
+      "pass": true
+    },
+    {
+      "name": "Role edit requires reason before submit",
+      "pass": true
+    },
+    {
+      "name": "Role UI uses latest Assignment.version",
+      "pass": true
+    },
+    {
+      "name": "Cancel pending after role change uses refreshed version",
+      "pass": true
+    },
+    {
+      "name": "Withdraw pending UI succeeds",
+      "pass": true
+    },
+    {
+      "name": "PM10431 withdraw non-pending returns 422",
+      "pass": true
+    },
+    {
+      "name": "Manager rejects request through UI",
+      "pass": true
+    },
+    {
+      "name": "Manager close shows MANAGER_CLOSED",
+      "pass": true
+    },
+    {
+      "name": "Manager can reopen when still missing R",
+      "pass": true
+    },
+    {
+      "name": "Two-tab stale Task.version shows reload instead of retry",
+      "pass": true
+    },
+    {
+      "name": "Reload after conflict updates Task.version so retry succeeds",
+      "pass": true
+    },
+    {
+      "name": "Out-of-range Open Work page redirects to last valid page",
+      "pass": true,
+      "details": {
+        "url": "http://localhost:3161/open-work?page=2",
+        "pagination": "Trang 2/2 · 22 công việc trong phạm vi được xem\nTrang trước"
+      }
+    }
+  ]
+}

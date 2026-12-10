@@ -1,0 +1,89 @@
+
+> frontend@0.1.0 build
+> next build --webpack
+
+▲ Next.js 16.4.6 (webpack)
+- Environments: .env.local
+✓ Running next.config.ts took 43ms
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 5.4s
+  Running TypeScript ...
+  Finished TypeScript in 2.5s ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/37) ...
+  Generating static pages using 15 workers (9/37)
+  Generating static pages using 15 workers (18/37)
+  Generating static pages using 15 workers (27/37)
+✓ Generating static pages using 15 workers (37/37) in 1354ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ƒ /
+├ ○ /_not-found
+├ ƒ /api/assignments
+├ ƒ /api/assignments/[assignmentId]/manager-end
+├ ƒ /api/assignments/[assignmentId]/respond
+├ ƒ /api/assignments/[assignmentId]/task-role
+├ ƒ /api/auth/login
+├ ƒ /api/auth/logout
+├ ƒ /api/auth/register
+├ ƒ /api/open-work-requests
+├ ƒ /api/open-work-requests/[requestId]/approve
+├ ƒ /api/open-work-requests/[requestId]/reject
+├ ƒ /api/open-work-requests/[requestId]/withdraw
+├ ƒ /api/tasks
+├ ƒ /api/tasks/[taskId]
+├ ƒ /api/tasks/[taskId]/assignments
+├ ƒ /api/tasks/[taskId]/direct-assignments
+├ ƒ /api/tasks/[taskId]/open-work/close
+├ ƒ /api/tasks/[taskId]/open-work/eligibility
+├ ƒ /api/tasks/[taskId]/open-work/open
+├ ƒ /api/tasks/[taskId]/open-work/requests
+├ ƒ /api/tasks/[taskId]/required-people
+├ ƒ /api/team/capacities/[userId]/approve
+├ ƒ /api/team/invitations
+├ ƒ /api/team/invitations/[invitationId]/accept
+├ ƒ /api/team/invitations/[invitationId]/decline
+├ ƒ /api/team/my-capacity
+├ ƒ /api/team/my-invitations
+├ ƒ /api/team/my-skills
+├ ƒ /api/team/overview
+├ ƒ /api/team/roles
+├ ƒ /api/team/skills
+├ ƒ /api/team/teams
+├ ƒ /api/team/teams/[teamId]/members
+├ ƒ /api/team/teams/[teamId]/members/[userId]
+├ ƒ /api/team/teams/[teamId]/members/[userId]/main-role
+├ ƒ /api/withdrawals/[...segments]
+├ ƒ /api/workspaces
+├ ƒ /api/workspaces/[workspaceId]/open-work-requests
+├ ƒ /api/workspaces/select
+├ ƒ /capacity
+├ ○ /icon.svg
+├ ƒ /invitations
+├ ƒ /login
+├ ƒ /manager
+├ ƒ /my-skills
+├ ƒ /my-work
+├ ƒ /open-work
+├ ○ /register
+├ ƒ /review
+├ ƒ /risk
+├ ƒ /tasks
+├   /tasks/[id]
+│ └ ◐ /tasks/[id]
+├   /tasks/[id]/edit
+│ └ ◐ /tasks/[id]/edit
+├ ƒ /tasks/new
+├ ƒ /teams
+├ ƒ /workspace
+└ ƒ /workspaces
+
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand

@@ -607,3 +607,5 @@
 .task-secondary-details > summary { cursor: pointer; color: var(--heading); font-size: 14px; font-weight: 700; padding: 2px 0; }
 .task-secondary-details[open] > summary { margin-bottom: 14px; }
 .task-detail-container h1 { overflow-wrap: anywhere; }
+
+.open-work-board .opportunity-card { min-height: 0; }
