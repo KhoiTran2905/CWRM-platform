@@ -218,7 +218,7 @@ export class RiskSnapshotService
   private warn(target: string, source: TriggerSource, error: unknown) {
     // C53-RV06: message, stack và metadata của lỗi có thể chứa credential nên không được ghi.
     this.logger.warn(
-      `Đánh giá risk ${target} thất bại (${source}): ${evaluationErrorOf(error)}, ${failureReason(error)}`,
+      `Đánh giá risk ${target} thất bại (${source}): ${evaluationErrorOf(error)}, ${failureReason(error, { includeDriverCodes: false })}`,
     );
   }
 

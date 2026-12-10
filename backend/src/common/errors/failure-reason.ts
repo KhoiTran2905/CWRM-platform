@@ -14,7 +14,10 @@ const KNOWN_CAUSES = new Map([
  * Lý do cho log: thông báo cố định của nguyên nhân đã biết, kèm mã SQLSTATE và mã Prisma đúng định dạng.
  * error.message và phần còn lại của meta có thể chứa URL, user hay mật khẩu nên không bao giờ được ghi.
  */
-export function failureReason(error: unknown): string {
+export function failureReason(
+  error: unknown,
+  { includeDriverCodes = true }: { includeDriverCodes?: boolean } = {},
+): string {
   const { code, meta } = (error ?? {}) as {
     code?: unknown;
     meta?: {
@@ -24,13 +27,17 @@ export function failureReason(error: unknown): string {
     };
   };
   const cause = meta?.driverAdapterError?.cause;
-  const known = KNOWN_CAUSES.get(cause?.kind as string);
+  const rawKind = cause?.kind;
+  const kind = typeof rawKind === 'string' ? rawKind : '';
+  const known = KNOWN_CAUSES.get(kind);
+  const description = known
+    ? `${kind} (${known})`
+    : 'nguyên nhân không xác định';
+  if (!includeDriverCodes) return description;
   const matching = (value: unknown, format: RegExp) =>
     typeof value === 'string' && format.test(value) ? value : undefined;
   return [
-    known
-      ? `${cause!.kind as string} (${known})`
-      : 'nguyên nhân không xác định',
+    description,
     known && matching(cause!.originalCode, /^[0-9A-Z]{5}$/),
     matching(code, /^P\d{4}$/),
   ]
