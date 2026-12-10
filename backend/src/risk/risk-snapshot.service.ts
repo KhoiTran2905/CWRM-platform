@@ -9,6 +9,7 @@ import {
 import { Prisma } from '../generated/prisma/client.js';
 import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
+import { failureReason } from '../common/errors/failure-reason.js';
 import {
   pageArgs,
   type Page,
@@ -215,10 +216,9 @@ export class RiskSnapshotService
   }
 
   private warn(target: string, source: TriggerSource, error: unknown) {
+    // C53-RV06: message, stack và metadata của lỗi có thể chứa credential nên không được ghi.
     this.logger.warn(
-      `Đánh giá risk ${target} thất bại (${source}): ${evaluationErrorOf(error)}`,
-      // Chỉ ghi ở log máy chủ; response API không mang chi tiết này.
-      error instanceof Error ? error.stack : String(error),
+      `Đánh giá risk ${target} thất bại (${source}): ${evaluationErrorOf(error)}, ${failureReason(error)}`,
     );
   }
 
