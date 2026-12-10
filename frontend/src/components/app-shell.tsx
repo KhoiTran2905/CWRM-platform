@@ -24,6 +24,7 @@ import {
   UsersRound,
   Tags,
   CalendarClock,
+  Flag,
 } from "lucide-react";
 
 interface NavItem {
@@ -48,6 +49,13 @@ const navigation: NavItem[] = [
     group: "Manager",
     team: "Ban Điều phối",
     icon: (active) => <CheckSquare size={18} strokeWidth={active ? 2.2 : 1.8} />,
+  },
+  {
+    href: "/milestones",
+    label: "Quản lý Milestone",
+    group: "Manager",
+    team: "Ban Điều phối",
+    icon: (active) => <Flag size={18} strokeWidth={active ? 2.2 : 1.8} />,
   },
   {
     href: "/review",

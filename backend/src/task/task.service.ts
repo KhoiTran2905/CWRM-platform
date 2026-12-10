@@ -1,10 +1,15 @@
 import { Injectable } from '@nestjs/common';
+import {
+  closeOpenWork,
+  countOccupied,
+} from '../assignment/assignment.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
 import { versionConflict } from '../common/errors/version-conflict.js';
 import { pageArgs } from '../common/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { QualifyingActivityType } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WorkspaceAccess } from '../workspace/workspace.decorators.js';
 import type {
@@ -16,7 +21,17 @@ import type {
 
 type Db = Prisma.TransactionClient;
 
-const TASK_SELECT = {
+/** Dữ liệu tối thiểu của task ở đầu kia một dependency; đủ cho TaskDependencySummary, kể cả task khác team. */
+const DEPENDENCY_TASK_SELECT = {
+  id: true,
+  title: true,
+  teamId: true,
+  status: true,
+  deadlineAt: true,
+  team: { select: { name: true } },
+} as const;
+
+export const TASK_SELECT = {
   id: true,
   teamId: true,
   milestoneId: true,
@@ -53,16 +68,60 @@ const TASK_SELECT = {
   },
   roleRequirements: { select: { roleId: true }, orderBy: { roleId: 'asc' } },
   skillRequirements: { select: { skillId: true }, orderBy: { skillId: 'asc' } },
+  /** Assignment chưa kết thúc: đủ để tính R, occupiedSlots và action của người xem. */
+  assignments: {
+    where: { endedAt: null },
+    select: {
+      id: true,
+      userId: true,
+      status: true,
+      source: true,
+      replacesAssignmentId: true,
+      confirmedAt: true,
+      effortEstimateHours: true,
+      remainingEffortHours: true,
+      user: { select: { displayName: true } },
+      taskRole: { select: { name: true } },
+      withdrawalRequests: {
+        where: { status: 'PENDING' },
+        select: { id: true, version: true },
+      },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+  raciContacts: {
+    select: { userId: true, label: true },
+    orderBy: { userId: 'asc' },
+  },
+  // Cả blocker đã resolve, để tính khoảng blocker liên tục (C52-RV01); blocker OPEN lọc lại trong formatTask.
+  blockers: {
+    select: {
+      status: true,
+      openedAt: true,
+      resolvedAt: true,
+      assignment: { select: { userId: true, status: true, endedAt: true } },
+    },
+    orderBy: { openedAt: 'asc' },
+  },
+  predecessorLinks: {
+    select: { predecessor: { select: DEPENDENCY_TASK_SELECT } },
+    orderBy: { createdAt: 'asc' },
+  },
+  successorLinks: {
+    select: { successor: { select: DEPENDENCY_TASK_SELECT } },
+    orderBy: { createdAt: 'asc' },
+  },
+  /** Request Open Work: đếm Pending cho Manager và lấy request mới nhất của người xem. */
+  openWorkRequests: {
+    select: { requesterUserId: true, status: true },
+    orderBy: { createdAt: 'desc' },
+  },
 } as const;
 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 /** Bộ lọc của GET /tasks cần module chưa triển khai (P-02 của 0.3.4-draft, EST-03). */
-const UNSUPPORTED_FILTERS = [
-  'openWorkState',
-  'responsibleUserId',
-  'riskLevel',
-] as const;
+const UNSUPPORTED_FILTERS = ['riskLevel'] as const;
 
 interface LockedTask {
   id: string;
@@ -113,6 +172,9 @@ export class TaskService {
     }
 
     const where: Prisma.TaskWhereInput = {
+      ...(query.openWorkState
+        ? await this.openWorkStateWhere(access.workspaceId, query.openWorkState)
+        : {}),
       team: {
         workspaceId: access.workspaceId,
         ...(access.role === 'MANAGER'
@@ -125,6 +187,18 @@ export class TaskService {
       ...(query.assignmentMode ? { assignmentMode: query.assignmentMode } : {}),
       ...(query.accountableUserId
         ? { accountableUserId: query.accountableUserId }
+        : {}),
+      // R = assignment ACCEPTED chưa kết thúc, cùng định nghĩa với responsibleUserIds của formatTask.
+      ...(query.responsibleUserId
+        ? {
+            assignments: {
+              some: {
+                userId: query.responsibleUserId,
+                status: 'ACCEPTED',
+                endedAt: null,
+              },
+            },
+          }
         : {}),
       ...(query.deadlineBefore || query.deadlineAfter
         ? {
@@ -152,16 +226,44 @@ export class TaskService {
       page: query.page,
       pageSize: query.pageSize,
       total,
-      items: rows.map((row) => formatTask(row, access.role)),
+      items: await presentTasks(this.prisma, rows, access.role, userId),
     };
   }
 
-  async get(taskId: string, access: WorkspaceAccess) {
+  /**
+   * C50-RV01: cùng định nghĩa openWorkState với formatTask. OPEN và TEMPORARILY_FULL phụ thuộc số đếm assignment
+   * nên lấy id bằng SQL; điều kiện nằm trong where nên lọc trước phân trang.
+   */
+  private async openWorkStateWhere(
+    workspaceId: string,
+    state: string,
+  ): Promise<Prisma.TaskWhereInput> {
+    if (state === 'CLOSED') return { openWorkClosedAt: { not: null } };
+    if (state === 'NOT_OPENED') {
+      return { openWorkOpenedAt: null, openWorkClosedAt: null };
+    }
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT t.id FROM tasks t
+      JOIN teams tm ON tm.id = t.team_id
+      CROSS JOIN LATERAL (
+        SELECT
+          count(*) FILTER (WHERE a.status = 'ACCEPTED' OR (a.status = 'PENDING_ACCEPTANCE' AND a.source = 'DIRECT')) AS occupied,
+          count(*) FILTER (WHERE a.status = 'ACCEPTED') AS accepted
+        FROM assignments a WHERE a.task_id = t.id AND a.ended_at IS NULL
+      ) c
+      WHERE tm.workspace_id = ${workspaceId}::uuid
+        AND t.open_work_opened_at IS NOT NULL AND t.open_work_closed_at IS NULL
+        AND (c.occupied >= t.required_people AND c.accepted < t.required_people)
+          = ${state === 'TEMPORARILY_FULL'}`;
+    return { id: { in: rows.map((row) => row.id) } };
+  }
+
+  async get(taskId: string, access: WorkspaceAccess, userId: string) {
     const row = await this.prisma.task.findUniqueOrThrow({
       where: { id: taskId },
       select: TASK_SELECT,
     });
-    return formatTask(row, access.role);
+    return presentTask(this.prisma, row, access.role, userId);
   }
 
   /**
@@ -216,7 +318,12 @@ export class TaskService {
       );
       if (input.milestoneId !== undefined) {
         const milestones = await lockMilestones(tx, [input.milestoneId]);
-        assertMilestone(milestones, workspaceId, input.teamId, input.milestoneId);
+        assertMilestone(
+          milestones,
+          workspaceId,
+          input.teamId,
+          input.milestoneId,
+        );
         assertMilestoneOpen(milestones, [input.milestoneId]);
       }
       const roleIds = input.requiredRoleIds ?? [];
@@ -259,7 +366,7 @@ export class TaskService {
         after: auditSnapshot(task),
         at: now,
       });
-      return formatTask(task, 'MANAGER');
+      return presentTask(tx, task, 'MANAGER', actorUserId);
     });
   }
 
@@ -327,7 +434,15 @@ export class TaskService {
           fields: { reason: [message] },
         });
       }
-      if (changed.length === 0) return formatTask(current, access.role);
+      if (changed.length === 0)
+        return presentTask(tx, current, access.role, actorUserId);
+      if (changed.includes('effortEstimateHours')) {
+        await assertEstimateCoversAllocation(
+          tx,
+          taskId,
+          input.effortEstimateHours ?? null,
+        );
+      }
 
       const now = this.clock.now();
       const has = (field: PatchableField) => changed.includes(field);
@@ -387,13 +502,13 @@ export class TaskService {
         reason: input.reason ?? null,
         at: now,
       });
-      return formatTask(updated, access.role);
+      return presentTask(tx, updated, access.role, actorUserId);
     });
   }
 
   /**
-   * Chưa có assignment (WP-024A/B) nên chưa có chỗ Accepted hay Direct Pending nào để chặn giảm;
-   * guard đó thêm cùng module assignment.
+   * C34-06.5: không giảm dưới occupiedSlots (R Accepted + Direct Pending). Task đã khóa FOR UPDATE và mọi thao tác
+   * assignment cũng khóa task trước, nên số đếm không đổi tới lúc ghi.
    */
   updateRequiredPeople(
     taskId: string,
@@ -412,9 +527,29 @@ export class TaskService {
         select: TASK_SELECT,
       });
       if (current.requiredPeople === input.requiredPeople) {
-        return formatTask(current, access.role);
+        return presentTask(tx, current, access.role, actorUserId);
+      }
+      const occupiedSlots = countOccupied(current.assignments);
+      if (input.requiredPeople < occupiedSlots) {
+        throw new ApiException(
+          'CAPACITY_EXCEEDED',
+          409,
+          'requiredPeople không được nhỏ hơn số chỗ đang giữ (R Accepted và Direct Pending).',
+          { occupiedSlots, requiredPeople: input.requiredPeople },
+        );
       }
       const now = this.clock.now();
+      const accepted = current.assignments.filter(
+        (a) => a.status === 'ACCEPTED',
+      ).length;
+      // C50-RV02: giảm xuống bằng số R thì đóng FILLED và reject Pending như khi duyệt đủ người; đã đóng thì không mở lại.
+      if (
+        current.openWorkOpenedAt &&
+        !current.openWorkClosedAt &&
+        accepted >= input.requiredPeople
+      ) {
+        await closeOpenWork(tx, taskId, 'FILLED', null, now);
+      }
       const updated = await tx.task.update({
         where: { id: taskId },
         data: {
@@ -439,7 +574,7 @@ export class TaskService {
         },
         at: now,
       });
-      return formatTask(updated, access.role);
+      return presentTask(tx, updated, access.role, actorUserId);
     });
   }
 }
@@ -473,7 +608,7 @@ function assertNotDone(status: string): void {
  * A phải là Manager ACTIVE của workspace và thành viên ACTIVE của team. Khóa FOR SHARE hai dòng membership,
  * nên request hạ quyền hay gỡ người này (khóa FOR UPDATE ở MemberService/TeamService) phải chờ transaction này.
  */
-async function assertAccountableManager(
+export async function assertAccountableManager(
   tx: Db,
   workspaceId: string,
   teamId: string,
@@ -671,17 +806,331 @@ function auditSnapshot(row: TaskRow): Record<string, unknown> {
 
 /**
  * Task theo schema Task của contract. Phần thuộc module chưa triển khai trả đúng hiện trạng, không bịa:
- * chưa có assignment nên không có R, chỗ giữ hay request; chưa có dependency, blocker, RACI contact hay risk snapshot.
+ * chưa có dependency, blocker, RACI contact hay risk snapshot.
  * availableActions chỉ gồm action đã có endpoint.
  */
-export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
+/**
+ * Hook R13 dùng chung (WP-026): caller chỉ gọi khi giá trị đổi thật và đã commit cùng transaction.
+ * Chỉ ghi khi task IN_PROGRESS; không tăng version task để hoạt động của R không làm request sửa task bị 409.
+ */
+/**
+ * C52-RV02: task đã khóa FOR UPDATE; estimate mới (hoặc null) không được nhỏ hơn tổng effort đã phân bổ cho R còn
+ * hiệu lực. Không tự giảm allocation hay remaining của R. So theo đơn vị 0,01 giờ như allocateAssignmentEffort.
+ */
+async function assertEstimateCoversAllocation(
+  tx: Db,
+  taskId: string,
+  estimate: number | null,
+): Promise<void> {
+  const { _sum } = await tx.assignment.aggregate({
+    where: { taskId, status: 'ACCEPTED', endedAt: null },
+    _sum: { effortEstimateHours: true },
+  });
+  const allocated = toNumber(_sum.effortEstimateHours) ?? 0;
+  if (Math.round(allocated * 100) > Math.round((estimate ?? 0) * 100)) {
+    throw new ApiException(
+      'EFFORT_ALLOCATION_EXCEEDED',
+      422,
+      'Effort ước tính của task không được nhỏ hơn tổng effort đã phân bổ cho các R.',
+      { taskEffortEstimateHours: estimate, allocatedHours: allocated },
+    );
+  }
+}
+
+/**
+ * C52-RV01: đầu khoảng blocker liên tục đang mở — từ lúc task bắt đầu có blocker OPEN mà chưa lúc nào về 0.
+ * Blocker đã resolve nối khoảng nếu resolvedAt >= đầu khoảng hiện tại. Không còn OPEN thì null. Dùng chung với R04/R05.
+ */
+export function continuousBlockerSince(
+  blockers: { openedAt: Date; resolvedAt: Date | null }[],
+): Date | null {
+  const open = blockers.filter((b) => b.resolvedAt === null);
+  if (open.length === 0) return null;
+  let since = Math.min(...open.map((b) => b.openedAt.getTime()));
+  const closed = blockers
+    .filter((b) => b.resolvedAt !== null)
+    .sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime());
+  for (let extended = true; extended;) {
+    extended = false;
+    for (const b of closed) {
+      const opened = b.openedAt.getTime();
+      if (opened < since && b.resolvedAt!.getTime() >= since) {
+        since = opened;
+        extended = true;
+      }
+    }
+  }
+  return new Date(since);
+}
+
+export async function recordQualifyingActivity(
+  tx: Db,
+  taskId: string,
+  type: QualifyingActivityType,
+  now: Date,
+): Promise<void> {
+  await tx.task.updateMany({
+    where: { id: taskId, status: 'IN_PROGRESS' },
+    data: { lastQualifyingActivityAt: now, lastQualifyingActivityType: type },
+  });
+}
+
+/**
+ * Số task phía sau (descendants) chưa DONE của từng task, không đếm trùng (UNION khử cặp root–task lặp).
+ * Đồ thị không có vòng vì addTaskDependency chặn DEPENDENCY_CYCLE.
+ */
+export async function affectedTaskCounts(
+  db: Db | PrismaService,
+  taskIds: string[],
+): Promise<Map<string, number>> {
+  if (taskIds.length === 0) return new Map();
+  const rows = await db.$queryRaw<Array<{ root: string; n: number }>>`
+    WITH RECURSIVE d(root, id) AS (
+      SELECT predecessor_task_id, successor_task_id FROM task_dependencies
+      WHERE predecessor_task_id = ANY(${taskIds}::uuid[])
+      UNION
+      SELECT d.root, td.successor_task_id
+      FROM d JOIN task_dependencies td ON td.predecessor_task_id = d.id
+    )
+    SELECT d.root::text AS root, count(*)::int AS n
+    FROM d JOIN tasks t ON t.id = d.id
+    WHERE t.status <> 'DONE'
+    GROUP BY d.root`;
+  return new Map(rows.map((row) => [row.root, row.n]));
+}
+
+/** formatTask kèm affectedTaskCount; mọi response Task đi qua đây để số liệu nhất quán. */
+export async function presentTask(
+  db: Db | PrismaService,
+  row: TaskRow,
+  viewerRole: 'MANAGER' | 'MEMBER',
+  viewerUserId: string,
+) {
+  const counts = await affectedTaskCounts(db, [row.id]);
+  return formatTask(row, viewerRole, viewerUserId, counts.get(row.id) ?? 0);
+}
+
+export async function presentTasks(
+  db: Db | PrismaService,
+  rows: TaskRow[],
+  viewerRole: 'MANAGER' | 'MEMBER',
+  viewerUserId: string,
+) {
+  const counts = await affectedTaskCounts(
+    db,
+    rows.map((row) => row.id),
+  );
+  return rows.map((row) =>
+    formatTask(row, viewerRole, viewerUserId, counts.get(row.id) ?? 0),
+  );
+}
+
+type DependencyTaskRow = Prisma.TaskGetPayload<{
+  select: typeof DEPENDENCY_TASK_SELECT;
+}>;
+
+/**
+ * TaskDependencySummary. Cảnh báo chỉ cho predecessor: BLOCKED, hoặc chưa DONE mà đã quá deadline.
+ * shortcut: PREDECESSOR_AT_RISK cần risk snapshot hiện hành, WP-037 (CWRM-53) bổ sung khi có snapshot.
+ */
+function dependencySummary(task: DependencyTaskRow, isPredecessor: boolean) {
+  let dependencyWarning: string | null = null;
+  if (isPredecessor && task.status === 'BLOCKED') {
+    dependencyWarning = 'PREDECESSOR_BLOCKED';
+  } else if (
+    isPredecessor &&
+    task.status !== 'DONE' &&
+    task.deadlineAt.getTime() < Date.now()
+  ) {
+    dependencyWarning = 'PREDECESSOR_OVERDUE';
+  }
+  return {
+    taskId: task.id,
+    title: task.title,
+    teamId: task.teamId,
+    teamName: task.team.name,
+    status: task.status,
+    dependencyWarning,
+  };
+}
+
+export function formatTask(
+  row: TaskRow,
+  viewerRole: 'MANAGER' | 'MEMBER',
+  viewerUserId: string,
+  affectedTaskCount: number,
+) {
   const isManager = viewerRole === 'MANAGER';
+  const openBlockers = row.blockers.filter((b) => b.status === 'OPEN');
   const estimate = toNumber(row.effortEstimateHours);
+  const responsible = row.assignments.filter((a) => a.status === 'ACCEPTED');
+  const occupiedSlots = countOccupied(row.assignments);
+  const allocated = responsible.reduce(
+    (sum, a) => sum + (toNumber(a.effortEstimateHours) ?? 0),
+    0,
+  );
+  const assignable = ['TO_DO', 'IN_PROGRESS', 'BLOCKED'].includes(row.status);
+  const pendingRequests = row.openWorkRequests.filter(
+    (r) => r.status === 'PENDING',
+  );
+  const myRequestStatus =
+    row.openWorkRequests.find((r) => r.requesterUserId === viewerUserId)
+      ?.status ?? null;
+  // TEMPORARILY_FULL: đăng ký vẫn mở nhưng Direct Pending đang giữ hết chỗ còn thiếu.
   const openWorkState = row.openWorkClosedAt
     ? 'CLOSED'
-    : row.openWorkOpenedAt
-      ? 'OPEN'
-      : 'NOT_OPENED';
+    : !row.openWorkOpenedAt
+      ? 'NOT_OPENED'
+      : occupiedSlots >= row.requiredPeople &&
+          responsible.length < row.requiredPeople
+        ? 'TEMPORARILY_FULL'
+        : 'OPEN';
+  const openWorkActive =
+    openWorkState === 'OPEN' || openWorkState === 'TEMPORARILY_FULL';
+  const applyStatus = row.status === 'TO_DO' || row.status === 'IN_PROGRESS';
+  const availableActions: string[] = [];
+  if (isManager && row.status !== 'DONE') {
+    availableActions.push('EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE');
+  }
+  if (isManager && assignable && occupiedSlots < row.requiredPeople) {
+    availableActions.push('CREATE_DIRECT_ASSIGNMENT');
+  }
+  if (isManager && assignable && row.assignments.length > 0) {
+    availableActions.push('END_ASSIGNMENT', 'UPDATE_TASK_ROLE');
+  }
+  if (
+    assignable &&
+    row.assignments.some(
+      (a) => a.userId === viewerUserId && a.status === 'PENDING_ACCEPTANCE',
+    )
+  ) {
+    availableActions.push('RESPOND_TO_ASSIGNMENT');
+  }
+  if (
+    isManager &&
+    row.assignmentMode === 'OPEN_WORK' &&
+    applyStatus &&
+    !openWorkActive &&
+    responsible.length < row.requiredPeople
+  ) {
+    availableActions.push('OPEN_OPEN_WORK');
+  }
+  if (isManager && openWorkActive) availableActions.push('CLOSE_OPEN_WORK');
+  if (isManager && pendingRequests.length > 0) {
+    availableActions.push(
+      'APPROVE_OPEN_WORK_REQUEST',
+      'REJECT_OPEN_WORK_REQUEST',
+    );
+  }
+  if (
+    !isManager &&
+    openWorkState === 'OPEN' &&
+    applyStatus &&
+    myRequestStatus !== 'PENDING' &&
+    !responsible.some((a) => a.userId === viewerUserId)
+  ) {
+    availableActions.push('REQUEST_OPEN_WORK');
+  }
+  if (myRequestStatus === 'PENDING') {
+    availableActions.push('WITHDRAW_OPEN_WORK_REQUEST');
+  }
+  const withdrawing = responsible.filter(
+    (a) => a.withdrawalRequests.length > 0,
+  );
+  const mine = responsible.find((a) => a.userId === viewerUserId);
+  if (mine && assignable && mine.withdrawalRequests.length === 0) {
+    availableActions.push('REQUEST_WITHDRAWAL');
+  }
+  if (mine && mine.withdrawalRequests.length > 0) {
+    availableActions.push('CANCEL_WITHDRAWAL');
+  }
+  if (isManager && withdrawing.length > 0) {
+    // Duyệt rút cần task cho phép đổi assignment và còn R khác; R cuối phải qua replacement.
+    if (assignable && responsible.length > 1) {
+      availableActions.push('APPROVE_WITHDRAWAL');
+    }
+    availableActions.push('REJECT_WITHDRAWAL');
+  }
+  const replacing = new Set(
+    row.assignments
+      .filter((a) => a.status === 'PENDING_ACCEPTANCE')
+      .map((a) => a.replacesAssignmentId),
+  );
+  if (
+    isManager &&
+    assignable &&
+    responsible.some((a) => !replacing.has(a.id))
+  ) {
+    availableActions.push('CREATE_REPLACEMENT');
+  }
+  if (isManager && row.status !== 'DONE') {
+    availableActions.push('TRANSFER_ACCOUNTABILITY', 'UPDATE_RACI_CONTACTS');
+  }
+  const predecessorsDone = row.predecessorLinks.every(
+    (link) => link.predecessor.status === 'DONE',
+  );
+  if (
+    row.status === 'TO_DO' &&
+    responsible.length > 0 &&
+    predecessorsDone &&
+    (isManager || mine)
+  ) {
+    availableActions.push('START');
+  }
+  if (
+    mine &&
+    row.status === 'IN_PROGRESS' &&
+    row.progress === 100 &&
+    responsible.every((a) => a.confirmedAt) &&
+    openBlockers.length === 0
+  ) {
+    availableActions.push('SUBMIT_REVIEW');
+  }
+  if (
+    isManager &&
+    row.status === 'REVIEW' &&
+    row.accountableUserId === viewerUserId
+  ) {
+    availableActions.push('APPROVE', 'RETURN');
+  }
+  if (mine && row.status === 'IN_PROGRESS') {
+    availableActions.push(
+      mine.confirmedAt ? 'UNCONFIRM_ASSIGNMENT' : 'CONFIRM_ASSIGNMENT',
+    );
+  }
+  if (mine && assignable) availableActions.push('EDIT_CHECKLIST');
+  // WP-036: progress, effort, blocker, Work Update, comment, dependency.
+  const working = row.status === 'IN_PROGRESS' || row.status === 'BLOCKED';
+  if (working && (isManager || mine)) availableActions.push('UPDATE_PROGRESS');
+  if (isManager && (working || row.status === 'REVIEW')) {
+    availableActions.push('CREATE_MANAGEMENT_INTERVENTION');
+  }
+  if (isManager && row.status === 'IN_PROGRESS') availableActions.push('BLOCK');
+  if (isManager && row.status === 'BLOCKED' && openBlockers.length === 0) {
+    availableActions.push('UNBLOCK');
+  }
+  if (row.status !== 'DONE' && responsible.length > 0) {
+    if (isManager) availableActions.push('ALLOCATE_EFFORT');
+    if (isManager || mine) availableActions.push('UPDATE_REMAINING_EFFORT');
+  }
+  if (mine && working) availableActions.push('CREATE_BLOCKER');
+  // PM-03: chủ R resolve blocker của mình; A hiện hành chỉ resolve blocker mà assignment gắn với nó đã kết thúc.
+  const canResolve = openBlockers.some((b) =>
+    b.assignment.endedAt === null && b.assignment.status === 'ACCEPTED'
+      ? b.assignment.userId === viewerUserId
+      : isManager && row.accountableUserId === viewerUserId,
+  );
+  if (canResolve) availableActions.push('RESOLVE_BLOCKER');
+  if (row.status !== 'DONE' && (isManager || mine)) {
+    availableActions.push('CREATE_WORK_UPDATE');
+  }
+  availableActions.push('CREATE_COMMENT');
+  if (isManager && row.status === 'TO_DO') {
+    availableActions.push('ADD_DEPENDENCY');
+    if (row.predecessorLinks.length > 0) {
+      availableActions.push('REMOVE_DEPENDENCY');
+    }
+  }
   return {
     id: row.id,
     teamId: row.teamId,
@@ -695,44 +1144,67 @@ export function formatTask(row: TaskRow, viewerRole: 'MANAGER' | 'MEMBER') {
       userId: row.accountableUserId,
       displayName: row.accountableMembership.user.displayName,
     },
-    responsibleUserIds: [] as string[],
-    responsibleUsers: [] as unknown[],
-    consultantUserIds: [] as string[],
-    informedUserIds: [] as string[],
+    responsibleUserIds: responsible.map((a) => a.userId),
+    responsibleUsers: responsible.map((a) => ({
+      assignmentId: a.id,
+      userId: a.userId,
+      displayName: a.user.displayName,
+      taskRoleName: a.taskRole?.name ?? null,
+      confirmedAt: a.confirmedAt?.toISOString() ?? null,
+      effortEstimateHours: toNumber(a.effortEstimateHours),
+      remainingEffortHours: toNumber(a.remainingEffortHours),
+    })),
+    consultantUserIds: row.raciContacts
+      .filter((c) => c.label === 'C')
+      .map((c) => c.userId),
+    informedUserIds: row.raciContacts
+      .filter((c) => c.label === 'I')
+      .map((c) => c.userId),
     requiredRoleIds: row.roleRequirements.map((item) => item.roleId),
     requiredSkillIds: row.skillRequirements.map((item) => item.skillId),
-    predecessors: [] as unknown[],
-    successors: [] as unknown[],
+    predecessors: row.predecessorLinks.map((link) =>
+      dependencySummary(link.predecessor, true),
+    ),
+    successors: row.successorLinks.map((link) =>
+      dependencySummary(link.successor, false),
+    ),
     status: row.status,
     assignmentMode: row.assignmentMode,
     openWork: {
       state: openWorkState,
       closedReason: row.openWorkClosedReason,
-      acceptedCount: 0,
-      occupiedSlots: 0,
+      acceptedCount: responsible.length,
+      occupiedSlots,
       requiredPeople: row.requiredPeople,
-      pendingRequestCount: isManager ? 0 : null,
+      pendingRequestCount: isManager ? pendingRequests.length : null,
     },
     priority: row.priority,
     deadlineAt: row.deadlineAt.toISOString(),
     deadlineType: row.deadlineType,
     effortEstimateHours: estimate,
     effortActualHours: toNumber(row.effortActualHours),
-    unallocatedEffortHours: estimate,
+    unallocatedEffortHours:
+      estimate === null ? null : Math.max(0, estimate - allocated),
     requiredPeople: row.requiredPeople,
-    occupiedSlots: 0,
+    occupiedSlots,
     progress: row.progress,
     resultText: row.resultText,
     resultUrl: row.resultUrl,
-    openBlockerCount: 0,
-    openBlockerSince: null,
-    affectedTaskCount: 0,
+    openBlockerCount: openBlockers.length,
+    openBlockerSince:
+      continuousBlockerSince(row.blockers)?.toISOString() ?? null,
+    affectedTaskCount,
     risk: null,
-    availableActions:
-      isManager && row.status !== 'DONE'
-        ? ['EDIT_TASK', 'UPDATE_REQUIRED_PEOPLE']
-        : [],
-    myRequestStatus: null,
+    availableActions,
+    myRequestStatus,
+    // C49-RV02: chỉ withdrawal PENDING của chính người xem, đủ để gọi cancel sau khi tải lại trang.
+    myPendingWithdrawal: mine?.withdrawalRequests[0]
+      ? {
+          id: mine.withdrawalRequests[0].id,
+          assignmentId: mine.id,
+          version: mine.withdrawalRequests[0].version,
+        }
+      : null,
     version: row.version,
     startedAt: row.startedAt?.toISOString() ?? null,
     currentInProgressSince: row.currentInProgressSince?.toISOString() ?? null,

@@ -76,6 +76,13 @@ enum QualifyingActivityType {
   @@map("qualifying_activity_type")
 }
 
+enum BlockerStatus {
+  OPEN
+  RESOLVED
+
+  @@map("blocker_status")
+}
+
 enum Priority {
   LOW
   MEDIUM
@@ -101,23 +108,39 @@ enum DeadlineType {
 }
 
 model Account {
-  id                   String                @id @default(uuid()) @db.Uuid
-  email                String                @unique @db.VarChar(320)
-  passwordHash         String                @map("password_hash") @db.VarChar(255)
-  displayName          String                @map("display_name") @db.VarChar(120)
-  isActive             Boolean               @default(true) @map("is_active")
-  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
-  createdWorkspaces    Workspace[]           @relation("WorkspaceCreator")
-  workspaceMemberships WorkspaceMembership[]
-  invitationsReceived  WorkspaceInvitation[] @relation("InvitationRecipient")
-  invitationsSent      WorkspaceInvitation[] @relation("InvitationSender")
-  teamMemberships      TeamMembership[]
-  memberSkills         MemberSkill[]
-  capacities           MemberCapacity[]      @relation("CapacityOwner")
-  approvedCapacities   MemberCapacity[]      @relation("CapacityApprover")
-  auditLogs            AuditLog[]
-  confirmedMilestones  Milestone[]           @relation("MilestoneConfirmer")
+  id                      String                @id @default(uuid()) @db.Uuid
+  email                   String                @unique @db.VarChar(320)
+  passwordHash            String                @map("password_hash") @db.VarChar(255)
+  displayName             String                @map("display_name") @db.VarChar(120)
+  isActive                Boolean               @default(true) @map("is_active")
+  createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdWorkspaces       Workspace[]           @relation("WorkspaceCreator")
+  workspaceMemberships    WorkspaceMembership[]
+  invitationsReceived     WorkspaceInvitation[] @relation("InvitationRecipient")
+  invitationsSent         WorkspaceInvitation[] @relation("InvitationSender")
+  teamMemberships         TeamMembership[]
+  memberSkills            MemberSkill[]
+  capacities              MemberCapacity[]      @relation("CapacityOwner")
+  approvedCapacities      MemberCapacity[]      @relation("CapacityApprover")
+  auditLogs               AuditLog[]
+  confirmedMilestones     Milestone[]           @relation("MilestoneConfirmer")
+  assignments             Assignment[]          @relation("AssignmentUser")
+  assignedAssignments     Assignment[]          @relation("AssignmentAssigner")
+  endedAssignments        Assignment[]          @relation("AssignmentEnder")
+  openWorkRequests        OpenWorkRequest[]     @relation("OpenWorkRequester")
+  decidedOpenWorkRequests OpenWorkRequest[]     @relation("OpenWorkDecider")
+  decidedWithdrawals      WithdrawalRequest[]   @relation("WithdrawalDecider")
+  raciContacts            TaskRaciContact[]     @relation("RaciContactUser")
+  assignedRaciContacts    TaskRaciContact[]     @relation("RaciContactAssigner")
+  reportedBlockers        Blocker[]             @relation("BlockerReporter")
+  resolvedBlockers        Blocker[]             @relation("BlockerResolver")
+  progressUpdates         ProgressUpdate[]
+  taskComments            TaskComment[]
+  workUpdates             WorkUpdate[]
+  createdDependencies     TaskDependency[]
+  blockedPeriods          BlockedPeriod[]       @relation("BlockedPeriodActor")
+  endedBlockedPeriods     BlockedPeriod[]       @relation("BlockedPeriodEnder")
 
   @@map("accounts")
 }
@@ -220,6 +243,7 @@ model Role {
   workspace        Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   teamMemberships  TeamMembership[]
   taskRequirements TaskRoleRequirement[]
+  assignments      Assignment[]
 
   @@unique([workspaceId, name])
   @@map("roles")
@@ -255,10 +279,10 @@ model MemberSkill {
 }
 
 model Milestone {
-  id          String   @id @default(uuid()) @db.Uuid
-  teamId      String   @map("team_id") @db.Uuid
-  name        String   @db.VarChar(160)
-  description String?  @db.Text
+  id                String          @id @default(uuid()) @db.Uuid
+  teamId            String          @map("team_id") @db.Uuid
+  name              String          @db.VarChar(160)
+  description       String?         @db.Text
   deadlineAt        DateTime        @map("deadline_at") @db.Timestamptz(3)
   status            MilestoneStatus @default(OPEN)
   confirmedAt       DateTime?       @map("confirmed_at") @db.Timestamptz(3)
@@ -309,12 +333,134 @@ model Task {
   accountableMembership      TeamMembership          @relation(fields: [teamId, accountableUserId], references: [teamId, userId], onDelete: Restrict)
   roleRequirements           TaskRoleRequirement[]
   skillRequirements          TaskSkillRequirement[]
+  assignments                Assignment[]
+  openWorkRequests           OpenWorkRequest[]
+  raciContacts               TaskRaciContact[]
+  blockers                   Blocker[]
+  progressUpdates            ProgressUpdate[]
+  comments                   TaskComment[]
+  workUpdates                WorkUpdate[]
+  /**
+   * Cạnh mà task này là successor: các predecessor của nó.
+   */
+  predecessorLinks           TaskDependency[]        @relation("DependencySuccessor")
+  /**
+   * Cạnh mà task này là predecessor: các successor của nó.
+   */
+  successorLinks             TaskDependency[]        @relation("DependencyPredecessor")
+  blockedPeriods             BlockedPeriod[]
 
   @@unique([teamId, id])
   @@index([teamId, status, deadlineAt])
   @@index([accountableUserId, status])
   @@index([milestoneId])
   @@map("tasks")
+}
+
+/// WP-024A. R hiệu lực là ACCEPTED chưa kết thúc (ended_at rỗng). Partial unique và CHECK nằm trong migration SQL.
+enum AssignmentStatus {
+  PENDING_ACCEPTANCE
+  ACCEPTED
+  DECLINED
+
+  @@map("assignment_status")
+}
+
+enum AssignmentSource {
+  DIRECT
+  OPEN_WORK
+  REPLACEMENT
+
+  @@map("assignment_source")
+}
+
+enum AssignmentEndedReason {
+  DECLINED
+  CANCELLED_BY_MANAGER
+  WITHDRAWN
+  REPLACED
+  ENDED_BY_MANAGER
+
+  @@map("assignment_ended_reason")
+}
+
+model Assignment {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  taskId               String                 @map("task_id") @db.Uuid
+  userId               String                 @map("user_id") @db.Uuid
+  assignedByUserId     String                 @map("assigned_by_user_id") @db.Uuid
+  status               AssignmentStatus
+  source               AssignmentSource
+  openWorkRequestId    String?                @unique @map("open_work_request_id") @db.Uuid
+  taskRoleId           String?                @map("task_role_id") @db.Uuid
+  replacesAssignmentId String?                @map("replaces_assignment_id") @db.Uuid
+  respondedAt          DateTime?              @map("responded_at") @db.Timestamptz(3)
+  responseReason       String?                @map("response_reason") @db.Text
+  endedAt              DateTime?              @map("ended_at") @db.Timestamptz(3)
+  endedByUserId        String?                @map("ended_by_user_id") @db.Uuid
+  endedReason          AssignmentEndedReason? @map("ended_reason")
+  confirmedAt          DateTime?              @map("confirmed_at") @db.Timestamptz(3)
+  effortEstimateHours  Decimal?               @map("effort_estimate_hours") @db.Decimal(8, 2)
+  remainingEffortHours Decimal?               @map("remaining_effort_hours") @db.Decimal(8, 2)
+  version              Int                    @default(1)
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  task                 Task                   @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  user                 Account                @relation("AssignmentUser", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy           Account                @relation("AssignmentAssigner", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+  endedBy              Account?               @relation("AssignmentEnder", fields: [endedByUserId], references: [id], onDelete: Restrict)
+  taskRole             Role?                  @relation(fields: [taskRoleId], references: [id], onDelete: Restrict)
+  replaces             Assignment?            @relation("AssignmentReplacement", fields: [replacesAssignmentId], references: [id], onDelete: Restrict)
+  replacedBy           Assignment[]           @relation("AssignmentReplacement")
+  openWorkRequest      OpenWorkRequest?       @relation(fields: [openWorkRequestId], references: [id], onDelete: Restrict)
+  withdrawalRequests   WithdrawalRequest[]
+  checklistItems       ChecklistItem[]
+  blockers             Blocker[]
+  workUpdates          WorkUpdate[]
+
+  @@index([userId, status, endedAt])
+  @@index([taskId, status, endedAt])
+  @@map("assignments")
+}
+
+/// WP-025. Request Pending không giữ slot; chỉ tạo assignment khi được duyệt.
+enum OpenWorkRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+
+  @@map("open_work_request_status")
+}
+
+enum OpenWorkDecisionReason {
+  FILLED
+  MANAGER_CLOSED
+  MANAGER_REJECTED
+
+  @@map("open_work_decision_reason")
+}
+
+model OpenWorkRequest {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  taskId             String                  @map("task_id") @db.Uuid
+  requesterUserId    String                  @map("requester_user_id") @db.Uuid
+  status             OpenWorkRequestStatus
+  reason             String?                 @db.Text
+  decisionReasonCode OpenWorkDecisionReason? @map("decision_reason_code")
+  decisionReason     String?                 @map("decision_reason") @db.Text
+  decidedByUserId    String?                 @map("decided_by_user_id") @db.Uuid
+  decidedAt          DateTime?               @map("decided_at") @db.Timestamptz(3)
+  withdrawnAt        DateTime?               @map("withdrawn_at") @db.Timestamptz(3)
+  createdAt          DateTime                @map("created_at") @db.Timestamptz(3)
+  task               Task                    @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  requester          Account                 @relation("OpenWorkRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  decidedBy          Account?                @relation("OpenWorkDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  assignment         Assignment?
+
+  @@index([taskId, status])
+  @@index([requesterUserId, status])
+  @@map("open_work_requests")
 }
 
 model TaskRoleRequirement {
@@ -381,4 +527,165 @@ model AuditLog {
   @@index([objectType, objectId, createdAt(sort: Desc)])
   @@index([actorUserId, createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+/// WP-024B. Request PENDING không kết thúc trách nhiệm R; người gửi là chủ assignment. Partial unique và CHECK nằm trong migration SQL.
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("withdrawal_status")
+}
+
+model WithdrawalRequest {
+  id              String           @id @default(uuid()) @db.Uuid
+  assignmentId    String           @map("assignment_id") @db.Uuid
+  reason          String           @db.Text
+  status          WithdrawalStatus
+  decidedByUserId String?          @map("decided_by_user_id") @db.Uuid
+  decidedAt       DateTime?        @map("decided_at") @db.Timestamptz(3)
+  decisionReason  String?          @map("decision_reason") @db.Text
+  version         Int              @default(1)
+  createdAt       DateTime         @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @map("updated_at") @db.Timestamptz(3)
+  assignment      Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  decidedBy       Account?         @relation("WithdrawalDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, status])
+  @@map("withdrawal_requests")
+}
+
+/// C/I của RACI; A nằm ở tasks.accountable_user_id, R suy ra từ assignment ACCEPTED chưa kết thúc. label chỉ 'C'/'I' (CHECK trong SQL).
+model TaskRaciContact {
+  id               String   @id @default(uuid()) @db.Uuid
+  taskId           String   @map("task_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  label            String   @db.VarChar(1)
+  assignedByUserId String   @map("assigned_by_user_id") @db.Uuid
+  createdAt        DateTime @map("created_at") @db.Timestamptz(3)
+  task             Task     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  user             Account  @relation("RaciContactUser", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy       Account  @relation("RaciContactAssigner", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([taskId, userId, label])
+  @@map("task_raci_contacts")
+}
+
+/// Checklist riêng của một assignment/R; không có deadline, status hay risk riêng.
+model ChecklistItem {
+  id           String     @id @default(uuid()) @db.Uuid
+  assignmentId String     @map("assignment_id") @db.Uuid
+  title        String     @db.VarChar(240)
+  isDone       Boolean    @default(false) @map("is_done")
+  position     Int
+  version      Int        @default(1)
+  createdAt    DateTime   @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @map("updated_at") @db.Timestamptz(3)
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, position])
+  @@map("checklist_items")
+}
+
+/// Blocker do R báo. WP-026 chỉ tạo bảng để guard submit-review đọc; API báo/resolve thuộc WP-036.
+model Blocker {
+  id               String        @id @default(uuid()) @db.Uuid
+  taskId           String        @map("task_id") @db.Uuid
+  assignmentId     String        @map("assignment_id") @db.Uuid
+  reportedByUserId String        @map("reported_by_user_id") @db.Uuid
+  cause            String        @db.Text
+  impact           String        @db.Text
+  status           BlockerStatus
+  openedAt         DateTime      @map("opened_at") @db.Timestamptz(3)
+  resolvedAt       DateTime?     @map("resolved_at") @db.Timestamptz(3)
+  resolvedByUserId String?       @map("resolved_by_user_id") @db.Uuid
+  resolutionNote   String?       @map("resolution_note") @db.Text
+  createdAt        DateTime      @map("created_at") @db.Timestamptz(3)
+  task             Task          @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  assignment       Assignment    @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  reportedBy       Account       @relation("BlockerReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+  resolvedBy       Account?      @relation("BlockerResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, status])
+  @@map("blockers")
+}
+
+model ProgressUpdate {
+  id           String   @id @default(uuid()) @db.Uuid
+  taskId       String   @map("task_id") @db.Uuid
+  authorUserId String   @map("author_user_id") @db.Uuid
+  progress     Int      @db.SmallInt
+  note         String?  @db.Text
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  author       Account  @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt(sort: Desc)])
+  @@map("progress_updates")
+}
+
+model TaskComment {
+  id           String   @id @default(uuid()) @db.Uuid
+  taskId       String   @map("task_id") @db.Uuid
+  authorUserId String   @map("author_user_id") @db.Uuid
+  body         String   @db.Text
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  author       Account  @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt(sort: Desc)])
+  @@map("task_comments")
+}
+
+model WorkUpdate {
+  id           String      @id @default(uuid()) @db.Uuid
+  taskId       String      @map("task_id") @db.Uuid
+  authorUserId String      @map("author_user_id") @db.Uuid
+  assignmentId String?     @map("assignment_id") @db.Uuid
+  content      String      @db.Text
+  outputUrl    String?     @map("output_url") @db.Text
+  contentHash  String      @map("content_hash") @db.VarChar(64)
+  createdAt    DateTime    @map("created_at") @db.Timestamptz(3)
+  task         Task        @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  author       Account     @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+  assignment   Assignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt(sort: Desc)])
+  @@index([taskId, authorUserId, createdAt(sort: Desc)])
+  @@map("work_updates")
+}
+
+model TaskDependency {
+  id                String   @id @default(uuid()) @db.Uuid
+  predecessorTaskId String   @map("predecessor_task_id") @db.Uuid
+  successorTaskId   String   @map("successor_task_id") @db.Uuid
+  createdByUserId   String   @map("created_by_user_id") @db.Uuid
+  createdAt         DateTime @map("created_at") @db.Timestamptz(3)
+  predecessor       Task     @relation("DependencyPredecessor", fields: [predecessorTaskId], references: [id], onDelete: Restrict)
+  successor         Task     @relation("DependencySuccessor", fields: [successorTaskId], references: [id], onDelete: Restrict)
+  createdBy         Account  @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([predecessorTaskId, successorTaskId])
+  @@index([successorTaskId])
+  @@map("task_dependencies")
+}
+
+model BlockedPeriod {
+  id            String    @id @default(uuid()) @db.Uuid
+  taskId        String    @map("task_id") @db.Uuid
+  actorUserId   String    @map("actor_user_id") @db.Uuid
+  reason        String    @db.Text
+  startedAt     DateTime  @map("started_at") @db.Timestamptz(3)
+  endedAt       DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedByUserId String?   @map("ended_by_user_id") @db.Uuid
+  endReason     String?   @map("end_reason") @db.Text
+  createdAt     DateTime  @map("created_at") @db.Timestamptz(3)
+  task          Task      @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  actor         Account   @relation("BlockedPeriodActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  endedBy       Account?  @relation("BlockedPeriodEnder", fields: [endedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, startedAt, endedAt])
+  @@map("blocked_periods")
 }

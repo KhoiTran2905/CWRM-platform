@@ -4,6 +4,11 @@ import { Clock } from '../common/clock.js';
 import { ApiException } from '../common/errors/api.exception.js';
 import { pageArgs, type PageQuery } from '../common/pagination.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import {
+  lockLeavingTasks,
+  releaseLeavingAssignments,
+  withLeaveRetry,
+} from '../assignment/assignment.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   formatMembership,
@@ -95,83 +100,100 @@ export class MemberService {
       action: 'MEMBERSHIP_UPDATED' | 'MEMBERSHIP_REMOVED';
     },
   ) {
-    return this.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<LockedMembership[]>`
+    return withLeaveRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        const lockedTaskIds =
+          change.status === 'INACTIVE'
+            ? await lockLeavingTasks(tx, { workspaceId, userId })
+            : [];
+        const locked = await tx.$queryRaw<LockedMembership[]>`
         SELECT id, user_id, role::text AS role, status::text AS status
         FROM workspace_memberships
         WHERE workspace_id = ${workspaceId}::uuid
           AND (user_id = ${userId}::uuid OR (role = 'MANAGER' AND status = 'ACTIVE'))
         ORDER BY id
         FOR UPDATE`;
-      const target = locked.find((row) => row.user_id === userId);
-      if (!target) throw membershipNotFound();
+        const target = locked.find((row) => row.user_id === userId);
+        if (!target) throw membershipNotFound();
 
-      const nextRole = change.role ?? target.role;
-      const nextStatus = change.status ?? target.status;
-      if (nextRole === target.role && nextStatus === target.status) {
-        return getMembershipOrThrow(tx, workspaceId, userId);
-      }
+        const nextRole = change.role ?? target.role;
+        const nextStatus = change.status ?? target.status;
+        if (nextRole === target.role && nextStatus === target.status) {
+          return getMembershipOrThrow(tx, workspaceId, userId);
+        }
 
-      const wasActiveManager =
-        target.role === 'MANAGER' && target.status === 'ACTIVE';
-      const staysActiveManager =
-        nextRole === 'MANAGER' && nextStatus === 'ACTIVE';
-      if (wasActiveManager && !staysActiveManager) {
-        const activeManagers = locked.filter(
-          (row) => row.role === 'MANAGER' && row.status === 'ACTIVE',
-        ).length;
-        if (activeManagers <= 1) {
-          throw new ApiException(
-            'LAST_MANAGER_REQUIRED',
-            422,
-            'Workspace phải còn ít nhất một Manager ACTIVE.',
+        const wasActiveManager =
+          target.role === 'MANAGER' && target.status === 'ACTIVE';
+        const staysActiveManager =
+          nextRole === 'MANAGER' && nextStatus === 'ACTIVE';
+        if (wasActiveManager && !staysActiveManager) {
+          const activeManagers = locked.filter(
+            (row) => row.role === 'MANAGER' && row.status === 'ACTIVE',
+          ).length;
+          if (activeManagers <= 1) {
+            throw new ApiException(
+              'LAST_MANAGER_REQUIRED',
+              422,
+              'Workspace phải còn ít nhất một Manager ACTIVE.',
+            );
+          }
+          await assertNotAccountable(tx, workspaceId, userId);
+        }
+
+        const now = this.clock.now();
+        if (target.status === 'ACTIVE' && nextStatus === 'INACTIVE') {
+          await releaseLeavingAssignments(
+            tx,
+            this.audit,
+            { workspaceId, userId },
+            lockedTaskIds,
+            actorUserId,
+            change.reason ?? 'Thành viên rời workspace.',
+            now,
           );
         }
-        await assertNotAccountable(tx, workspaceId, userId);
-      }
-
-      const now = this.clock.now();
-      await tx.workspaceMembership.update({
-        where: { id: target.id },
-        data: { role: nextRole, status: nextStatus, updatedAt: now },
-      });
-
-      // Rời workspace thì rời luôn các team trong workspace đó; lịch sử membership được giữ.
-      let deactivatedTeamIds: string[] = [];
-      if (target.status === 'ACTIVE' && nextStatus === 'INACTIVE') {
-        const teamMemberships = await tx.teamMembership.findMany({
-          where: { userId, status: 'ACTIVE', team: { workspaceId } },
-          select: { id: true, teamId: true },
+        await tx.workspaceMembership.update({
+          where: { id: target.id },
+          data: { role: nextRole, status: nextStatus, updatedAt: now },
         });
-        deactivatedTeamIds = teamMemberships.map((row) => row.teamId);
-        if (teamMemberships.length > 0) {
-          await tx.teamMembership.updateMany({
-            where: { id: { in: teamMemberships.map((row) => row.id) } },
-            data: {
-              status: 'INACTIVE',
-              version: { increment: 1 },
-              updatedAt: now,
-            },
-          });
-        }
-      }
 
-      await this.audit.append(tx, {
-        actorUserId,
-        objectType: 'WORKSPACE_MEMBERSHIP',
-        objectId: target.id,
-        action: change.action,
-        before: { role: target.role, status: target.status },
-        after: {
-          role: nextRole,
-          status: nextStatus,
-          ...(deactivatedTeamIds.length > 0 ? { deactivatedTeamIds } : {}),
-        },
-        reason: change.reason,
-        at: now,
-      });
-      return getMembershipOrThrow(tx, workspaceId, userId);
-    });
+        // Rời workspace thì rời luôn các team trong workspace đó; lịch sử membership được giữ.
+        let deactivatedTeamIds: string[] = [];
+        if (target.status === 'ACTIVE' && nextStatus === 'INACTIVE') {
+          const teamMemberships = await tx.teamMembership.findMany({
+            where: { userId, status: 'ACTIVE', team: { workspaceId } },
+            select: { id: true, teamId: true },
+          });
+          deactivatedTeamIds = teamMemberships.map((row) => row.teamId);
+          if (teamMemberships.length > 0) {
+            await tx.teamMembership.updateMany({
+              where: { id: { in: teamMemberships.map((row) => row.id) } },
+              data: {
+                status: 'INACTIVE',
+                version: { increment: 1 },
+                updatedAt: now,
+              },
+            });
+          }
+        }
+
+        await this.audit.append(tx, {
+          actorUserId,
+          objectType: 'WORKSPACE_MEMBERSHIP',
+          objectId: target.id,
+          action: change.action,
+          before: { role: target.role, status: target.status },
+          after: {
+            role: nextRole,
+            status: nextStatus,
+            ...(deactivatedTeamIds.length > 0 ? { deactivatedTeamIds } : {}),
+          },
+          reason: change.reason,
+          at: now,
+        });
+        return getMembershipOrThrow(tx, workspaceId, userId);
+      }),
+    );
   }
 }
 
