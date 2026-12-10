@@ -24,6 +24,7 @@ import {
 import { DirectAssignmentPanel } from "@/components/assignment/direct-assignment-panel";
 import { ExecutionPanel } from "@/components/execution/execution-panel";
 import { RaciPanel } from "@/components/raci/raci-panel";
+import { RiskTaskPanel } from "@/components/risk/risk-task-panel";
 import { WithdrawalPanel } from "@/components/assignment/withdrawal-panel";
 import type { Task as AssignmentTask } from "@/components/task/types";
 import { TaskOpenWorkPanel } from "@/components/open-work/task-open-work-panel";
@@ -43,6 +44,7 @@ import {
 } from "@/components/task/task-format";
 import type { Task, TaskStatus } from "@/components/task/types";
 import { ArrowLeft, Pencil } from "lucide-react";
+import "@/components/risk/risk.css";
 import "@/components/task-crud.css";
 
 function statusBadgeClass(status: TaskStatus): string {
@@ -242,6 +244,24 @@ export default async function TaskDetailPage({
             <span className="task-pill">
               {assignmentModeLabel(task.assignmentMode)}
             </span>
+            <span className="task-pill">
+              {!task.risk
+                ? task.status === "DONE"
+                  ? "Rủi ro: Không áp dụng (Đã xong)"
+                  : "Rủi ro: Chưa đánh giá"
+                : !task.risk.isCurrent
+                  ? "Rủi ro: Đánh giá đã cũ"
+                  : `Rủi ro: ${
+                      task.risk.riskLevel === "HIGH"
+                        ? "Cao"
+                        : task.risk.riskLevel === "MEDIUM"
+                          ? "Trung bình"
+                          : "Thấp"
+                    }`}
+            </span>
+            <Link className="button button-secondary" href={`/risk?taskId=${task.id}`}>
+              Mở bảng rủi ro
+            </Link>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -306,6 +326,7 @@ export default async function TaskDetailPage({
           isManager={canManageAssignments} members={teamMembers}
           managers={options.accountableUsers.filter(m => m.teamId === task.teamId)}
           initialAssignments={assignments} />
+        <RiskTaskPanel key={`risk-${task.id}`} taskId={task.id} title={task.title} isManager={canManageAssignments} />
         {/* Two-column layout */}
         <div className="two-column-layout">
           {/* Left Column: Core info & Dependencies */}

@@ -226,6 +226,7 @@ export function TaskListView({
               <th>Công việc</th>
               <th>Nhóm</th>
               <th>Trạng thái</th>
+              <th>Rủi ro</th>
               <th>Độ ưu tiên</th>
               <th>Hình thức</th>
               <th>Người phê duyệt (A)</th>
@@ -239,7 +240,7 @@ export function TaskListView({
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={11} style={{ textAlign: "center", padding: "40px 16px" }}>
+                <td colSpan={12} style={{ textAlign: "center", padding: "40px 16px" }}>
                   <p style={{ fontSize: "14px", fontWeight: 700, margin: "0 0 6px", color: "var(--heading)" }}>
                     {hasFilter
                       ? "Không tìm thấy công việc nào phù hợp với bộ lọc"
@@ -296,6 +297,31 @@ export function TaskListView({
                     <td>
                       <span className={statusBadgeClass(task.status)}>
                         {statusBadgeLabel(task.status)}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={
+                          !task.risk || !task.risk.isCurrent
+                            ? "task-badge"
+                            : task.risk.riskLevel === "HIGH"
+                              ? "task-badge task-badge-blocked"
+                              : task.risk.riskLevel === "MEDIUM"
+                                ? "task-badge task-badge-review"
+                                : "task-badge task-badge-done"
+                        }
+                      >
+                        {!task.risk
+                          ? task.status === "DONE"
+                            ? "Không áp dụng"
+                            : "Chưa đánh giá"
+                          : !task.risk.isCurrent
+                            ? "Đánh giá đã cũ"
+                            : task.risk.riskLevel === "HIGH"
+                              ? "Cao"
+                              : task.risk.riskLevel === "MEDIUM"
+                                ? "Trung bình"
+                                : "Thấp"}
                       </span>
                     </td>
                     <td>
