@@ -23,7 +23,9 @@ import {
   toIsoFromDateTimeLocal,
 } from "@/components/task/task-format";
 import {
+  buildMilestoneSelectOptions,
   createTaskFormInitialValues,
+  milestoneIdAfterTeamChange,
   taskFormSyncKey,
   unlistedSelectedIds,
 } from "@/components/task/task-form-state";
@@ -106,6 +108,7 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
   const [requiredPeople, setRequiredPeople] = useState(initial.requiredPeople);
   const [roleIds, setRoleIds] = useState<string[]>(initial.roleIds);
   const [skillIds, setSkillIds] = useState<string[]>(initial.skillIds);
+  const [milestoneId, setMilestoneId] = useState(initial.milestoneId);
   const initialDeadlineType = initial.initialDeadlineType;
   const [reason, setReason] = useState("");
   const [localFields, setLocalFields] = useState<Record<string, string[]>>({});
@@ -120,6 +123,20 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
   const managers = options.accountableUsers.filter((item) => item.teamId === teamId);
   const teamMembersFailed = Boolean(teamId && options.failedTeamIds?.includes(teamId));
   const teamsUnavailable = Boolean(options.teamsFailed || options.teamsTruncated);
+  const milestoneOptions = buildMilestoneSelectOptions({
+    milestones: options.milestones,
+    teamId,
+    currentMilestoneId: isEdit ? milestoneId : "",
+    currentMilestoneName: isEdit ? initial.milestoneName : null,
+  });
+  const currentMilestoneCompleted =
+    milestoneOptions.find((option) => option.current)?.completed ?? false;
+  const milestoneCatalogFailed = Boolean(
+    teamId && options.milestoneFailedTeamIds?.includes(teamId),
+  );
+  const milestoneCatalogTruncated = Boolean(
+    teamId && options.milestoneTruncatedTeamIds?.includes(teamId),
+  );
   const fieldErrors = (name: string) => localFields[name] ?? state.fields?.[name];
 
   function clearLocal(name: string) {
@@ -134,6 +151,10 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
   function changeTeam(nextTeamId: string) {
     setTeamId(nextTeamId);
     clearLocal("teamId");
+    setMilestoneId((current) =>
+      milestoneIdAfterTeamChange(teamId, nextTeamId, current),
+    );
+    clearLocal("milestoneId");
     const firstManager = options.accountableUsers.find(
       (item) => item.teamId === nextTeamId,
     );
@@ -382,6 +403,76 @@ function TaskFormFields({ mode, options, task, cancelHref }: TaskFormProps) {
               )}
             </label>
           )}
+
+          <label className="field">
+            Milestone (không bắt buộc)
+            <input type="hidden" name="milestoneId" value={milestoneId} />
+            {isEdit ? (
+              <input
+                type="hidden"
+                name="initialMilestoneId"
+                value={initial.milestoneId}
+              />
+            ) : null}
+            <select
+              value={milestoneId}
+              onChange={(event) => {
+                setMilestoneId(event.target.value);
+                clearLocal("milestoneId");
+              }}
+              aria-invalid={Boolean(fieldErrors("milestoneId"))}
+              disabled={
+                pending ||
+                (isEdit && currentMilestoneCompleted) ||
+                (!isEdit && (!teamId || teamsUnavailable))
+              }
+            >
+              <option value="">Không gắn milestone</option>
+              {milestoneOptions.map((option) => (
+                <option
+                  value={option.value}
+                  key={option.value}
+                  disabled={option.disabled && !option.current}
+                >
+                  {option.label}
+                  {option.completed ? " (đã hoàn thành)" : ""}
+                </option>
+              ))}
+            </select>
+            <FieldErrors messages={fieldErrors("milestoneId")} />
+            {milestoneCatalogFailed ? (
+              <p className="field-hint-error">
+                Không thể tải danh sách milestone của nhóm.
+                {milestoneId
+                  ? ` Đang giữ nguyên milestone hiện tại${
+                      initial.milestoneName ? `: ${initial.milestoneName}` : ""
+                    }.`
+                  : ""}
+              </p>
+            ) : milestoneCatalogTruncated ? (
+              <p className="field-hint-error">
+                Danh sách milestone quá dài nên mới tải một phần.
+                {milestoneId
+                  ? " Đang giữ nguyên milestone hiện tại nếu không có trong danh sách."
+                  : " Một số milestone có thể chưa hiển thị."}
+              </p>
+            ) : null}
+            {currentMilestoneCompleted ? (
+              <p className="field-hint-error">
+                Milestone hiện tại đã hoàn thành nên không thể thêm, gỡ hoặc chuyển
+                công việc. Không thể đổi milestone cho công việc này.
+              </p>
+            ) : null}
+            {!milestoneCatalogFailed &&
+            !milestoneCatalogTruncated &&
+            !currentMilestoneCompleted ? (
+              <span className="field-hint">
+                {teamId
+                  ? "Chỉ hiển thị milestone thuộc nhóm đang chọn."
+                  : "Chọn nhóm phụ trách trước để xem milestone."}
+              </span>
+            ) : null}
+          </label>
 
           <label className="field">
             Hạn hoàn thành (GMT+7)

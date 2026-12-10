@@ -1,4 +1,5 @@
 import type {
+  MilestoneOption,
   TaskAssignmentMode,
   TaskDeadlineType,
   TaskFormOptions,
@@ -26,6 +27,8 @@ export interface TaskFormSource {
   requiredPeople?: number | null;
   requiredRoleIds?: string[] | null;
   requiredSkillIds?: string[] | null;
+  milestoneId?: string | null;
+  milestoneName?: string | null;
 }
 
 export interface TaskFormInitialValues {
@@ -44,6 +47,8 @@ export interface TaskFormInitialValues {
   requiredPeople: string;
   roleIds: string[];
   skillIds: string[];
+  milestoneId: string;
+  milestoneName: string | null;
   initialDeadlineLocal: string;
   initialDeadlineIso: string;
   initialDeadlineType: TaskDeadlineType;
@@ -74,6 +79,70 @@ export function unlistedSelectedIds(
 ): string[] {
   const known = new Set(catalog.map((item) => item.id));
   return selectedIds.filter((id) => !known.has(id));
+}
+
+/**
+ * Create mode: milestone luôn thuộc team đang chọn, nên khi đổi team phải bỏ
+ * lựa chọn cũ để không gửi milestone của team khác.
+ */
+export function milestoneIdAfterTeamChange(
+  previousTeamId: string,
+  nextTeamId: string,
+  currentMilestoneId: string,
+): string {
+  if (previousTeamId === nextTeamId) return currentMilestoneId;
+  return "";
+}
+
+export interface MilestoneSelectOption {
+  value: string;
+  label: string;
+  disabled: boolean;
+  completed: boolean;
+  current: boolean;
+}
+
+/**
+ * Dựng danh sách option milestone của đúng team đang chọn. Milestone hiện tại
+ * của task luôn được giữ lại kể cả khi danh mục lỗi/cắt trang, và không bao giờ
+ * hiển thị UUID thô khi đã có tên.
+ */
+export function buildMilestoneSelectOptions(params: {
+  milestones?: readonly MilestoneOption[] | null;
+  teamId: string;
+  currentMilestoneId?: string | null;
+  currentMilestoneName?: string | null;
+}): MilestoneSelectOption[] {
+  const currentId = params.currentMilestoneId ?? "";
+  const teamMilestones = (params.milestones ?? []).filter(
+    (milestone) => milestone.teamId === params.teamId,
+  );
+
+  const options: MilestoneSelectOption[] = [];
+  const current = teamMilestones.find((milestone) => milestone.id === currentId);
+
+  if (currentId) {
+    options.push({
+      value: currentId,
+      label: current?.name ?? params.currentMilestoneName ?? "Milestone hiện tại",
+      disabled: false,
+      completed: current?.status === "COMPLETED",
+      current: true,
+    });
+  }
+
+  for (const milestone of teamMilestones) {
+    if (milestone.id === currentId) continue;
+    options.push({
+      value: milestone.id,
+      label: milestone.name,
+      disabled: milestone.status === "COMPLETED",
+      completed: milestone.status === "COMPLETED",
+      current: false,
+    });
+  }
+
+  return options;
 }
 
 /**
@@ -113,6 +182,8 @@ export function createTaskFormInitialValues(
     requiredPeople: String(task?.requiredPeople ?? 1),
     roleIds: [...(task?.requiredRoleIds ?? [])],
     skillIds: [...(task?.requiredSkillIds ?? [])],
+    milestoneId: task?.milestoneId ?? "",
+    milestoneName: task?.milestoneName ?? null,
     initialDeadlineLocal: deadlineLocal,
     initialDeadlineIso,
     initialDeadlineType,

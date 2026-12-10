@@ -1,9 +1,11 @@
 import { accessToken, backendRequest } from "@/lib/auth/server";
-import type { TaskFormOptions } from "@/components/task/types";
+import type { MilestoneOption, TaskFormOptions } from "@/lib/task/types";
 
 interface PageResponse<T> {
-  items?: T[];
+  page?: number;
+  pageSize?: number;
   total?: number;
+  items?: T[];
 }
 
 export type CatalogRequestFn = <T>(path: string) => Promise<T>;
@@ -25,6 +27,7 @@ async function fetchAllCatalogPages<T>(
 ): Promise<{ items: T[]; failed: boolean; truncated: boolean }> {
   const items: T[] = [];
   let truncated = false;
+  let expectedTotal: number | undefined;
 
   try {
     for (let page = 1; page <= maxPages; page += 1) {
@@ -32,17 +35,52 @@ async function fetchAllCatalogPages<T>(
       const res = await requestFn<PageResponse<T>>(
         `${pathPrefix}${separator}page=${page}&pageSize=${pageSize}`,
       );
-      const batch = res?.items ?? [];
+      if (
+        !res ||
+        !Array.isArray(res.items) ||
+        typeof res.total !== "number" ||
+        !Number.isInteger(res.total) ||
+        res.total < 0
+      ) {
+        return { items: [], failed: true, truncated: false };
+      }
+      if (
+        res.page !== undefined &&
+        (!Number.isInteger(res.page) || res.page !== page)
+      ) {
+        return { items: [], failed: true, truncated: false };
+      }
+      const effectivePageSize =
+        res.pageSize === undefined ? pageSize : res.pageSize;
+      if (
+        !Number.isInteger(effectivePageSize) ||
+        effectivePageSize < 1 ||
+        effectivePageSize > pageSize ||
+        res.items.length > effectivePageSize
+      ) {
+        return { items: [], failed: true, truncated: false };
+      }
+      if (expectedTotal === undefined) {
+        expectedTotal = res.total;
+      } else if (expectedTotal !== res.total) {
+        return { items: [], failed: true, truncated: false };
+      }
+
+      const batch = res.items;
       items.push(...batch);
-      const total = typeof res?.total === "number" ? res.total : undefined;
-      if (batch.length < pageSize) {
+
+      if (items.length > expectedTotal) {
+        return { items: [], failed: true, truncated: false };
+      }
+      if (items.length === expectedTotal) {
         break;
       }
-      if (total !== undefined && items.length >= total) {
-        break;
+      if (batch.length < effectivePageSize) {
+        // Trang ngắn bất thường khi chưa đủ total -> coi là danh mục lỗi/thiếu.
+        return { items: [], failed: true, truncated: false };
       }
       if (page === maxPages) {
-        truncated = total === undefined || items.length < total;
+        truncated = items.length < expectedTotal;
       }
     }
     return { items, failed: false, truncated };
@@ -69,6 +107,14 @@ interface MemberItem {
   workspaceRole: string;
 }
 
+interface MilestoneItem {
+  id: string;
+  teamId?: string;
+  name: string;
+  status: "OPEN" | "READY" | "COMPLETED";
+  deadlineAt: string;
+}
+
 /**
  * Pure loader for workspace task form options. Accepts `requestFn` so callers
  * can inject `backendRequest` in Next.js or a mock in unit tests.
@@ -87,6 +133,9 @@ export async function loadWorkspaceFormOptions(
     displayName: string;
   }> = [];
   const failedTeamIds: string[] = [];
+  const milestones: MilestoneOption[] = [];
+  const milestoneFailedTeamIds: string[] = [];
+  const milestoneTruncatedTeamIds: string[] = [];
 
   const [teamsResult, rolesResult, skillsResult] = await Promise.all([
     fetchAllCatalogPages<TeamItem>(
@@ -117,31 +166,58 @@ export async function loadWorkspaceFormOptions(
   const roles = rolesResult.items;
   const skills = skillsResult.items;
 
-  // Load ACTIVE workspace managers for each team as eligible Accountable (A) users
+  // Load ACTIVE workspace managers and milestones for each team.
   await Promise.all(
     teams.map(async (team) => {
-      const membersResult = await fetchAllCatalogPages<MemberItem>(
-        `/teams/${encodeURIComponent(team.id)}/members`,
-        requestFn,
-        `members for team ${team.id}`,
-        maxPages,
-        pageSize,
-      );
+      const [membersResult, milestonesResult] = await Promise.all([
+        fetchAllCatalogPages<MemberItem>(
+          `/teams/${encodeURIComponent(team.id)}/members`,
+          requestFn,
+          `members for team ${team.id}`,
+          maxPages,
+          pageSize,
+        ),
+        fetchAllCatalogPages<MilestoneItem>(
+          `/teams/${encodeURIComponent(team.id)}/milestones`,
+          requestFn,
+          `milestones for team ${team.id}`,
+          maxPages,
+          pageSize,
+        ),
+      ]);
+
       if (membersResult.failed || membersResult.truncated) {
         failedTeamIds.push(team.id);
+      } else {
+        for (const member of membersResult.items) {
+          if (
+            member.status === "ACTIVE" &&
+            member.workspaceRole === "MANAGER"
+          ) {
+            accountableUsers.push({
+              teamId: team.id,
+              userId: member.userId,
+              displayName: member.displayName || "Manager chưa có tên hiển thị",
+            });
+          }
+        }
+      }
+
+      if (milestonesResult.failed) {
+        milestoneFailedTeamIds.push(team.id);
         return;
       }
-      for (const member of membersResult.items) {
-        if (
-          member.status === "ACTIVE" &&
-          member.workspaceRole === "MANAGER"
-        ) {
-          accountableUsers.push({
-            teamId: team.id,
-            userId: member.userId,
-            displayName: member.displayName || "Manager chưa có tên hiển thị",
-          });
-        }
+      if (milestonesResult.truncated) {
+        milestoneTruncatedTeamIds.push(team.id);
+      }
+      for (const milestone of milestonesResult.items) {
+        milestones.push({
+          id: milestone.id,
+          teamId: milestone.teamId ?? team.id,
+          name: milestone.name,
+          status: milestone.status,
+          deadlineAt: milestone.deadlineAt,
+        });
       }
     }),
   );
@@ -158,6 +234,9 @@ export async function loadWorkspaceFormOptions(
     skillsTruncated: skillsResult.truncated,
     roles: roles.map((r) => ({ id: r.id, name: r.name })),
     skills: skills.map((s) => ({ id: s.id, name: s.name })),
+    milestones,
+    milestoneFailedTeamIds,
+    milestoneTruncatedTeamIds,
   };
 }
 
@@ -176,6 +255,9 @@ export async function getWorkspaceFormOptions(
       skillsFailed: true,
       roles: [],
       skills: [],
+      milestones: [],
+      milestoneFailedTeamIds: [],
+      milestoneTruncatedTeamIds: [],
     };
   }
 

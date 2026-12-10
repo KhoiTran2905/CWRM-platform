@@ -36,6 +36,12 @@ export function toTaskErrorInfo(error: unknown): TaskErrorInfo {
   const source = asRecord(error) as ErrorLike;
   const details = asRecord(source.details);
   const fields = readFields(source.fields ?? details.fields);
+  if (source.status === 422 && (source.code === "MILESTONE_TEAM_MISMATCH" ||
+      (source.code === "INVALID_STATE_TRANSITION" && details.milestoneStatus === "COMPLETED"))) {
+    fields.milestoneId = [source.code === "MILESTONE_TEAM_MISMATCH"
+      ? "Milestone phải thuộc cùng Team với công việc."
+      : "Milestone đã hoàn thành. Hãy chọn mốc khác hoặc bỏ chọn."];
+  }
   const currentVersion =
     typeof details.currentVersion === "number" ? details.currentVersion : undefined;
   const unsupportedFilters = Array.isArray(details.unsupportedFilters)
