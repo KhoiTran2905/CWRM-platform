@@ -88,3 +88,124 @@ describe('redactEvidence R09 (C46-P3B-R02)', () => {
     ]);
   });
 });
+
+describe('CWRM-46 #10584 workload subject validation', () => {
+  it.each([
+    { check: 'R02-A empty subject', markers: [row('subjectUserId', '')] },
+    {
+      check: 'R02-B invalid subject',
+      markers: [row('subjectUserId', 'not-a-uuid')],
+    },
+    {
+      check: 'R02-C conflicting subjects',
+      markers: [row('subjectUserId', ALICE), row('subjectUserId', BOB)],
+    },
+    {
+      check: 'R02-D reversed conflicting subjects',
+      markers: [row('subjectUserId', BOB), row('subjectUserId', ALICE)],
+    },
+    {
+      check: 'valid then invalid',
+      markers: [row('subjectUserId', BOB), row('subjectUserId', 'invalid')],
+    },
+    {
+      check: 'invalid then valid',
+      markers: [row('subjectUserId', 'invalid'), row('subjectUserId', BOB)],
+    },
+    {
+      check: 'conflict followed by the original valid subject',
+      markers: [
+        row('subjectUserId', BOB),
+        row('subjectUserId', ALICE),
+        row('subjectUserId', BOB),
+      ],
+    },
+    {
+      check: 'whitespace-only marker',
+      markers: [row('subjectUserId', ' ')],
+    },
+    {
+      check: 'non-string marker among valid duplicates',
+      markers: [
+        row('subjectUserId', BOB),
+        row('subjectUserId', 123),
+        row('subjectUserId', BOB),
+      ],
+    },
+  ])(
+    '$check stays Manager-only without an attributable subject',
+    ({ markers }) => {
+      const rows = [
+        ...markers,
+        row('approvedWeeklyHours', 777),
+        row('workloadRatioPercent', 125),
+      ];
+      expect
+        .soft(
+          redactEvidence(TASK, rows, bob).map(({ field, visibilityKey }) => ({
+            field,
+            visibilityKey,
+          })),
+          'a Member must see neither private nor aggregate values for an unresolved subject',
+        )
+        .toEqual([]);
+      expect(
+        redactEvidence(TASK, rows, manager).map(
+          ({ visibilityKey }) => visibilityKey,
+        ),
+        'each unresolved row must use the dedicated Manager-only scope',
+      ).toEqual(rows.map(() => visibilityKeys.workloadUnscoped(TASK)));
+    },
+  );
+
+  it('accepts duplicate markers for the same UUID regardless of case or row order', () => {
+    const rows = [
+      ...aliceGroup,
+      row('subjectUserId', ALICE),
+      row('subjectUserId', ALICE.toUpperCase()),
+    ];
+    for (const ordered of [rows, [...rows].reverse()]) {
+      expect(
+        redactEvidence(TASK, ordered, {
+          ...alice,
+          userId: ALICE.toUpperCase(),
+        }),
+      ).toEqual(
+        ordered.map((fact) => ({
+          ...fact,
+          visibilityKey: visibilityKeys.workload(TASK, ALICE),
+        })),
+      );
+      expect(fields(redactEvidence(TASK, ordered, bob)).sort()).toEqual([
+        'horizonAt',
+        'workloadRatioPercent',
+      ]);
+    }
+  });
+
+  it('R02-F grants a valid owner and limits another Member to the five allowed aggregates', () => {
+    const rows = [
+      ...aliceGroup,
+      row('remainingContinuousHoursToDeadline', 24),
+      row('mediumThresholdPercent', 100),
+      row('highThresholdPercent', 125),
+      row('unknownR09Field', 999),
+    ];
+    const own = redactEvidence(TASK, rows, alice);
+    expect(own.map(({ field }) => field)).toEqual(fields(rows));
+    expect(new Set(own.map(({ visibilityKey }) => visibilityKey))).toEqual(
+      new Set([visibilityKeys.workload(TASK, ALICE)]),
+    );
+    const other = redactEvidence(TASK, rows, bob);
+    expect(fields(other)).toEqual([
+      'workloadRatioPercent',
+      'horizonAt',
+      'remainingContinuousHoursToDeadline',
+      'mediumThresholdPercent',
+      'highThresholdPercent',
+    ]);
+    expect(new Set(other.map(({ visibilityKey }) => visibilityKey))).toEqual(
+      new Set([visibilityKeys.workloadAggregate(TASK)]),
+    );
+  });
+});

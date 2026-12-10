@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import type { Prisma } from '../generated/prisma/client.js';
 import {
   RiskSnapshotService,
@@ -122,6 +123,7 @@ export class RiskAiContext {
     const role = await taskAccessRole(tx, scope);
     if (!role) return [];
     const own = visibilityKeys;
+    const workloadPrefix = own.workload(scope.taskId, '');
     return keys.filter(
       (key) =>
         key === own.task(scope.taskId) ||
@@ -129,10 +131,8 @@ export class RiskAiContext {
         key === own.workload(scope.taskId, scope.userId) ||
         (role === 'MANAGER' && key === own.workloadUnscoped(scope.taskId)) ||
         (role === 'MANAGER' &&
-          key.startsWith(own.workload(scope.taskId, '')) &&
-          /^[0-9a-f-]{36}$/.test(
-            key.slice(own.workload(scope.taskId, '').length),
-          )),
+          key.startsWith(workloadPrefix) &&
+          isUUID(key.slice(workloadPrefix.length), 'all')),
     );
   }
 }

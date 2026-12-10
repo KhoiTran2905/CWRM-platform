@@ -1,3 +1,5 @@
+import { isUUID } from 'class-validator';
+
 export interface RiskViewer {
   userId: string;
   isManager: boolean;
@@ -37,7 +39,7 @@ const AGGREGATE_WORKLOAD_FIELDS = new Set([
 export const visibilityKeys = {
   task: (taskId: string) => `v1:task:${taskId}`,
   workload: (taskId: string, subjectUserId: string) =>
-    `v1:workload:${taskId}:${subjectUserId}`,
+    `v1:workload:${taskId}:${subjectUserId.toLowerCase()}`,
   workloadAggregate: (taskId: string) => `v1:workload-aggregate:${taskId}`,
   /** Workload không xác định được người: chỉ Manager. */
   workloadUnscoped: (taskId: string) => `v1:workload-unscoped:${taskId}`,
@@ -49,15 +51,21 @@ export function redactEvidence<T extends EvidenceLike>(
   rows: readonly T[],
   viewer: RiskViewer,
 ): (T & { visibilityKey: string })[] {
-  const subjects = new Map<string, string>();
-  for (const row of rows)
-    if (
-      row.ruleId === 'R09' &&
-      row.field === 'subjectUserId' &&
-      row.groupKey &&
-      typeof row.value === 'string'
-    )
-      subjects.set(row.groupKey, row.value);
+  // null: nhóm có subject sai định dạng hoặc mâu thuẫn; marker hợp lệ đến sau không khôi phục được (C53-RV01).
+  const subjects = new Map<string, string | null>();
+  for (const { ruleId, field, groupKey, value } of rows) {
+    if (ruleId !== 'R09' || field !== 'subjectUserId' || !groupKey) continue;
+    const subject =
+      typeof value === 'string' && isUUID(value, 'all')
+        ? value.toLowerCase()
+        : null;
+    const previous = subjects.get(groupKey);
+    subjects.set(
+      groupKey,
+      previous === undefined || previous === subject ? subject : null,
+    );
+  }
+  const viewerId = viewer.userId.toLowerCase();
   return rows.flatMap((row) => {
     const workload =
       row.ruleId === 'R09' || PRIVATE_WORKLOAD_FIELDS.has(row.field);
@@ -68,11 +76,11 @@ export function redactEvidence<T extends EvidenceLike>(
         ? subjects.get(row.groupKey)
         : undefined;
     // Fail-closed: không xác định được người thì chỉ Manager thấy, dưới khóa riêng của Manager.
-    if (subject === undefined)
+    if (subject == null)
       return viewer.isManager
         ? [{ ...row, visibilityKey: visibilityKeys.workloadUnscoped(taskId) }]
         : [];
-    if (viewer.isManager || subject === viewer.userId)
+    if (viewer.isManager || subject === viewerId)
       return [
         { ...row, visibilityKey: visibilityKeys.workload(taskId, subject) },
       ];
