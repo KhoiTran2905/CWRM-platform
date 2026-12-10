@@ -33,7 +33,12 @@ const errors: [string, unknown, string][] = [
       originalCode: '28P01',
       user: URL,
     }),
-    'RISK_EVALUATION_FAILED, AuthenticationFailed (sai thông tin đăng nhập) 28P01 P2010',
+    'RISK_EVALUATION_FAILED, AuthenticationFailed (sai thông tin đăng nhập)',
+  ],
+  [
+    'mã tự đặt nhưng đúng dạng SQLSTATE và Prisma',
+    withMeta({ kind: 'AuthenticationFailed', originalCode: 'T0KEN' }, 'P8162'),
+    'RISK_EVALUATION_FAILED, AuthenticationFailed (sai thông tin đăng nhập)',
   ],
 ];
 
@@ -60,7 +65,9 @@ describe('RiskSnapshotService · log lỗi đánh giá (C53-RV06)', () => {
       expect.stringContaining(`Đánh giá risk ${target}`),
     ]);
     expect(logged[0][0]).toContain(code);
-    expect(JSON.stringify(logged)).not.toMatch(/mat-khau-gia|noi-bo|cwrm/);
+    expect(JSON.stringify(logged)).not.toMatch(
+      /mat-khau-gia|noi-bo|cwrm|28P01|P2010|T0KEN|P8162/,
+    );
   }
 
   it.each(errors)(
