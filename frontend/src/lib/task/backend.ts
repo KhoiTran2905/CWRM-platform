@@ -1,7 +1,7 @@
 import { TaskApiError } from "./errors";
 
 interface TaskBackendRequestOptions {
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   token: string;
 }

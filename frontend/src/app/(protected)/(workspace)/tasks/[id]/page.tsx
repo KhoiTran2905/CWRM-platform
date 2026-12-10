@@ -22,6 +22,8 @@ import {
   type OpenWorkRequest,
 } from "@/lib/assignment";
 import { DirectAssignmentPanel } from "@/components/assignment/direct-assignment-panel";
+import { ExecutionPanel } from "@/components/execution/execution-panel";
+import { RaciPanel } from "@/components/raci/raci-panel";
 import { WithdrawalPanel } from "@/components/assignment/withdrawal-panel";
 import type { Task as AssignmentTask } from "@/components/task/types";
 import { TaskOpenWorkPanel } from "@/components/open-work/task-open-work-panel";
@@ -297,6 +299,13 @@ export default async function TaskDetailPage({
           isManager={canManageAssignments} members={teamMembers} roles={options.roles}
           dataReady={!assignmentsError && !teamMembersError && !options.rolesFailed && !options.rolesTruncated} />
 
+        <RaciPanel key={task.id} taskId={task.id} currentUserId={account.id} members={teamMembers}
+          managers={options.accountableUsers.filter(m => m.teamId === task.teamId)}
+          catalogReady={!teamMembersError && !(options.failedTeamIds ?? []).includes(task.teamId)} />
+        <ExecutionPanel key={`exec-${task.id}`} task={task as unknown as ContractTask} currentUserId={account.id}
+          isManager={canManageAssignments} members={teamMembers}
+          managers={options.accountableUsers.filter(m => m.teamId === task.teamId)}
+          initialAssignments={assignments} />
         {/* Two-column layout */}
         <div className="two-column-layout">
           {/* Left Column: Core info & Dependencies */}
