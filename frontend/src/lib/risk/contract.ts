@@ -7,7 +7,7 @@ export interface ThreadInfo { id: string | null; messageCount: number; lastMessa
 export interface ChatMessage { id: string; role: "USER" | "ASSISTANT"; content: string; createdAt: string; status: "SUCCESS" | "FAILED" | null; errorCode: string | null; evidenceRefs: Array<{snapshotId: string; evidenceId: string}>; suggestions: Array<{title: string; description: string}> }
 export interface ThreadView { thread: ThreadInfo; messages: ChatMessage[] }
 export interface ChatTurn { userMessage: ChatMessage; assistantMessage: ChatMessage; thread: ThreadInfo }
-export interface RiskAlert { id: string; taskId: string | null; milestoneId: string | null; taskTitle: string | null; milestoneName: string | null; type: "RISK" | "EARLY_DEPENDENCY" | "MILESTONE_CONFIRMATION"; riskLevel: RiskLevel | null; status: "OPEN" | "RESOLVED"; openedAt: string; unread: boolean }
+export interface RiskAlert { id: string; taskId: string | null; milestoneId: string | null; taskTitle: string | null; milestoneName: string | null; type: "RISK" | "EARLY_DEPENDENCY" | "MILESTONE_CONFIRMATION"; riskLevel: RiskLevel | null; status: "OPEN" | "RESOLVED"; openedAt: string; unread: boolean; groupKey: string | null }
 export interface Page<T> { items: T[]; page: number; pageSize: number; total: number }
 export interface DashboardTaskRisk { riskLevel: RiskLevel; isCurrent: boolean; evaluatedAt: string; evaluationCoverage: "COMPLETE" | "PARTIAL" }
 export interface DashboardTask { id: string; title: string; teamName: string; status: string; risk: DashboardTaskRisk | null }

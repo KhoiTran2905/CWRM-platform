@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteThread, loadThread, sendChat } from "@/lib/risk/client";
+import { canDeletePrivateThread } from "@/lib/risk/dashboard-view";
 import { chatFailure } from "@/lib/risk/validation";
 import type { Snapshot, ThreadView } from "@/lib/risk/contract";
 
@@ -32,7 +33,8 @@ export function PrivateChatPanel({ taskId, snapshot, contextReady, onRefresh }: 
  }
  async function remove() { if (lock.current || !data || data.thread.processing) return; lock.current = true; setBusy(true); const n = ++seq.current; try { await deleteThread(taskId); if (n !== seq.current) return; pending.current = null; setUncertain(false); setRetryQuestion(null); setDraft(""); setData(null); setConfirmDelete(false); await reload(); } catch(e) { const f = chatFailure(e); if (f.denied || f.stale) loseAccess(f.text, f.denied); else setError(f.text); } finally { lock.current = false; setBusy(false); } }
  const ready = contextReady && data !== null && !denied && !blocked && !busy && !data.thread.processing;
- const visible = contextReady && !denied && !blocked ? data : null;
+ const canDelete = canDeletePrivateThread({ hasThreadId: Boolean(data?.thread.id), denied, busy, processing: Boolean(data?.thread.processing) });
+ const visible = !denied && !blocked ? data : null;
  const refs = new Set(snapshot?.evidence.map(e => e.id) ?? []);
  return <section className="panel risk-chat" aria-labelledby="chat-title">
   <div className="risk-heading"><div><p className="eyebrow">HỘI THOẠI RIÊNG TƯ</p><h2 id="chat-title">Trợ lý phân tích rủi ro</h2></div><button className="button button-secondary" disabled={busy} onClick={() => void reload()}>Tải lại hội thoại</button></div>
@@ -58,6 +60,6 @@ export function PrivateChatPanel({ taskId, snapshot, contextReady, onRefresh }: 
    <label className="field">Câu hỏi của bạn<textarea aria-label="Câu hỏi của bạn" value={draft} disabled={!ready || uncertain} rows={3} onChange={e => setDraft(e.target.value)} aria-describedby="chat-limit" /></label>
    <div className="risk-heading"><span id="chat-limit" className="risk-hint">{Array.from(draft).length}/2.000 ký tự</span><button className="button button-primary" disabled={!ready || uncertain || !draft.trim() || Array.from(draft).length > 2000}>{busy ? "Đang xử lý…" : "Gửi câu hỏi"}</button></div>
   </form>
-  {visible?.thread.id && <div className="chat-delete">{confirmDelete ? <><p>Xóa toàn bộ hội thoại riêng của bạn trong công việc này?</p><button className="button button-secondary" disabled={!ready} onClick={() => void remove()}>Xác nhận xóa hội thoại</button><button className="button button-secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Giữ hội thoại</button></> : <button className="button button-secondary" disabled={!ready} onClick={() => setConfirmDelete(true)}>Xóa hội thoại của tôi</button>}</div>}
+  {visible?.thread.id && <div className="chat-delete">{confirmDelete ? <><p>Xóa toàn bộ hội thoại riêng của bạn trong công việc này?</p><button className="button button-secondary" disabled={!canDelete} onClick={() => void remove()}>Xác nhận xóa hội thoại</button><button className="button button-secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Giữ hội thoại</button></> : <button className="button button-secondary" disabled={!canDelete} onClick={() => setConfirmDelete(true)}>Xóa hội thoại của tôi</button>}</div>}
  </section>;
 }

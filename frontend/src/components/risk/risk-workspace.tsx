@@ -5,7 +5,7 @@ import { getTask } from "@/lib/task/client";
 import type { Task } from "@/lib/task/contract";
 import { loadAlerts, loadManagerDashboard, loadMyWorkDashboard, markAlertRead } from "@/lib/risk/client";
 import type { ManagerDashboard, MyWorkDashboard, Page, RiskAlert } from "@/lib/risk/contract";
-import { formatRiskStatus, formatWorkloadMetric, resolveDashboardPanelState } from "@/lib/risk/dashboard-view";
+import { formatRiskStatus, formatWorkloadMetric, groupAlertsByRootCause, resolveDashboardPanelState } from "@/lib/risk/dashboard-view";
 import { uuid } from "@/lib/risk/validation";
 import { RiskTaskPanel } from "./risk-task-panel";
 
@@ -279,22 +279,31 @@ export function RiskWorkspace({ workspaceId, isManager, initialTaskId }: { works
             {alertState === "empty" ? (
               <p>Không có cảnh báo trong danh sách hiện tại.</p>
             ) : (
-              alerts.items.map((a) => (
-                <article className="risk-alert-item" key={a.id}>
-                  <strong>
-                    {a.type === "MILESTONE_CONFIRMATION"
-                      ? "Mốc tiến độ cần xác nhận"
-                      : a.type === "EARLY_DEPENDENCY"
-                        ? "Cảnh báo công việc phụ thuộc"
-                        : "Cảnh báo rủi ro"}
-                  </strong>
-                  <p>{a.taskTitle ?? a.milestoneName ?? "Mở đối tượng liên quan để xem chi tiết"}</p>
-                  <p className="risk-hint">{a.status === "RESOLVED" ? "Đã giải quyết" : "Đang mở"} · {a.unread ? "Chưa đọc" : "Đã đọc"}</p>
-                  <div className="risk-actions">
-                    {a.taskId && <Link href={`/risk?taskId=${a.taskId}`} className="button button-secondary">Xem công việc</Link>}
-                    {a.unread && <button className="button button-secondary" disabled={reading !== null} onClick={() => void readAlert(a.id)}>Đánh dấu đã đọc</button>}
-                  </div>
-                </article>
+              groupAlertsByRootCause(alerts.items).map((group) => (
+                <div className="risk-alert-group" key={group.key}>
+                  {group.groupKey && group.items.length > 1 && (
+                    <p className="risk-hint" style={{ margin: "4px 0 6px" }}>
+                      Nhóm cùng nguyên nhân gốc ({group.items.length} cảnh báo)
+                    </p>
+                  )}
+                  {group.items.map((a) => (
+                    <article className="risk-alert-item" key={a.id}>
+                      <strong>
+                        {a.type === "MILESTONE_CONFIRMATION"
+                          ? "Mốc tiến độ cần xác nhận"
+                          : a.type === "EARLY_DEPENDENCY"
+                            ? "Cảnh báo công việc phụ thuộc"
+                            : "Cảnh báo rủi ro"}
+                      </strong>
+                      <p>{a.taskTitle ?? a.milestoneName ?? "Mở đối tượng liên quan để xem chi tiết"}</p>
+                      <p className="risk-hint">{a.status === "RESOLVED" ? "Đã giải quyết" : "Đang mở"} · {a.unread ? "Chưa đọc" : "Đã đọc"}</p>
+                      <div className="risk-actions">
+                        {a.taskId && <Link href={`/risk?taskId=${a.taskId}`} className="button button-secondary">Xem công việc</Link>}
+                        {a.unread && <button className="button button-secondary" disabled={reading !== null} onClick={() => void readAlert(a.id)}>Đánh dấu đã đọc</button>}
+                      </div>
+                    </article>
+                  ))}
+                </div>
               ))
             )}
             <div className="risk-heading">

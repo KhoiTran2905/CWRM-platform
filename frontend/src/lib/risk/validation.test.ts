@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { TaskApiError } from "@/lib/task/errors";
-import { chatFailure, chatPayload, chatTurn, currentRisk, managerDashboard, myWorkDashboard, snapshot, threadView } from "./validation";
-import { formatRiskStatus, formatWorkloadMetric, resolveDashboardPanelState } from "./dashboard-view";
+import { alert, chatFailure, chatPayload, chatTurn, currentRisk, managerDashboard, myWorkDashboard, snapshot, threadView } from "./validation";
+import { canDeletePrivateThread, formatRiskStatus, formatWorkloadMetric, groupAlertsByRootCause, resolveDashboardPanelState } from "./dashboard-view";
 const taskId = "11111111-1111-4111-8111-111111111111", snapshotId = "22222222-2222-4222-8222-222222222222", id = "33333333-3333-4333-8333-333333333333";
 const at = "2026-12-09T00:00:00.000Z";
 function rawSnapshot() { return { id: snapshotId, taskId, riskLevel: "LOW", baseLevel: "LOW", evaluatedAt: at, ruleVersion: "2.0.0", triggeredRules: [], evaluationCoverage: "COMPLETE", notEvaluated: [], evidence: [] }; }
@@ -151,4 +151,25 @@ test("manager and review routes do not fall back to legacy demo client for seede
  assert.equal(mgrSrc.includes("@/lib/api/client"), false, "manager/page.tsx must not import legacy demo client");
  assert.equal(mgrSrc.includes("isDemoWorkspace"), false, "manager/page.tsx must not branch on seeded demo workspace ID");
  assert.equal(mgrSrc.includes("ManagerDashboardView"), true);
+});
+
+test("alert preserves groupKey and groupAlertsByRootCause groups shared root causes while keeping individual alerts", () => {
+ const a1 = alert({ id: taskId, taskId, milestoneId: null, taskTitle: "Poster", milestoneName: null, type: "RISK", riskLevel: "HIGH", status: "OPEN", openedAt: at, unread: true, groupKey: "risk:root-1" });
+ const a2 = alert({ id: snapshotId, taskId: null, milestoneId: id, taskTitle: null, milestoneName: "Launch", type: "MILESTONE_CONFIRMATION", riskLevel: null, status: "OPEN", openedAt: at, unread: false, groupKey: "risk:root-1" });
+ const a3 = alert({ id, taskId: null, milestoneId: null, taskTitle: null, milestoneName: null, type: "EARLY_DEPENDENCY", riskLevel: "MEDIUM", status: "OPEN", openedAt: at, unread: true, groupKey: null });
+ assert.equal(a1.groupKey, "risk:root-1");
+ assert.equal(a3.groupKey, null);
+ const groups = groupAlertsByRootCause([a1, a2, a3]);
+ assert.equal(groups.length, 2);
+ assert.equal(groups[0].groupKey, "risk:root-1");
+ assert.equal(groups[0].items.length, 2);
+ assert.equal(groups[1].items.length, 1);
+});
+
+test("canDeletePrivateThread stays independent of contextReady when thread owner still has access", () => {
+ assert.equal(canDeletePrivateThread({ hasThreadId: true, denied: false, busy: false, processing: false }), true);
+ assert.equal(canDeletePrivateThread({ hasThreadId: true, denied: true, busy: false, processing: false }), false);
+ assert.equal(canDeletePrivateThread({ hasThreadId: true, denied: false, busy: true, processing: false }), false);
+ assert.equal(canDeletePrivateThread({ hasThreadId: true, denied: false, busy: false, processing: true }), false);
+ assert.equal(canDeletePrivateThread({ hasThreadId: false, denied: false, busy: false, processing: false }), false);
 });

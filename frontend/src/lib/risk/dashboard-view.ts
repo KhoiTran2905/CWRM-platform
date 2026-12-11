@@ -1,4 +1,4 @@
-import type { DashboardTaskRisk } from "./contract";
+import type { DashboardTaskRisk, RiskAlert } from "./contract";
 
 export interface RiskBadgePresentation {
   label: string;
@@ -61,4 +61,41 @@ export function resolveDashboardPanelState<T>(
   if (error) return "error";
   if (!data) return "loading";
   return isEmpty(data) ? "empty" : "ready";
+}
+
+export interface AlertRootCauseGroup {
+  key: string;
+  groupKey: string | null;
+  items: RiskAlert[];
+}
+
+/**
+ * Nhóm cảnh báo theo groupKey (nguyên nhân gốc) theo thứ tự xuất hiện,
+ * vẫn giữ nguyên từng bản ghi alert riêng để thao tác đọc/mở công việc.
+ */
+export function groupAlertsByRootCause(alerts: RiskAlert[]): AlertRootCauseGroup[] {
+  const groups = new Map<string, AlertRootCauseGroup>();
+  for (const item of alerts) {
+    const normalized = item.groupKey?.trim() || null;
+    const mapKey = normalized ? `group:${normalized}` : `single:${item.id}`;
+    const existing = groups.get(mapKey);
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      groups.set(mapKey, { key: mapKey, groupKey: normalized, items: [item] });
+    }
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Chủ thread còn quyền vẫn được xóa hội thoại ngay cả khi Risk đã cũ (contextReady = false).
+ */
+export function canDeletePrivateThread(state: {
+  hasThreadId: boolean;
+  denied: boolean;
+  busy: boolean;
+  processing: boolean;
+}): boolean {
+  return state.hasThreadId && !state.denied && !state.busy && !state.processing;
 }
