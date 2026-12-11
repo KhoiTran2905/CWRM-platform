@@ -2451,7 +2451,7 @@ paths:
       operationId: listTaskAuditHistory
       tags: [Audit]
       summary: Xem lịch sử task
-      description: Quyền TASK_ACCESS; audit append-only, chỉ đọc.
+      description: "Quyền TASK_ACCESS; audit append-only, chỉ đọc, mới nhất trước. Gồm thay đổi của task, assignment, request Open Work, yêu cầu rút việc, checklist, blocker, Work Update và dependency mà task là successor. Manager thấy đầy đủ. Member không thấy request Open Work và yêu cầu rút việc của người khác (total cũng đã loại); reason trên assignment của người khác trả null, trừ lý do từ chối lời mời; before/after chỉ gồm trường Member đã đọc được qua API khác. (quy ước CWRM-34 #10653)"
       x-permission: TASK_ACCESS
       responses:
         '200': {description: Lịch sử phân trang, content: {application/json: {schema: {$ref: '#/components/schemas/AuditPage'}}}}
