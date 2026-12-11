@@ -12,7 +12,7 @@
 ### Điểm nổi bật cốt lõi:
 
 * **Mô hình RACI nghiêm ngặt:** Mỗi công việc luôn có duy nhất **01 Accountable (A)** chịu trách nhiệm cuối cùng và phê duyệt; quyền **Responsible (R)** được sinh ra tự động khi thành viên chính thức chấp nhận việc.
-* **Kênh nhận việc linh hoạt:** Kết hợp song song giữa **Giao việc trực tiếp (Direct Assignment)** và **Chợ việc tự do (Open Work)** có bộ lọc đáp ứng vai trò/kỹ năng (*Role/Skill Eligibility*).
+* **Kênh nhận việc linh hoạt:** Kết hợp song song giữa **Giao việc trực tiếp (Direct Assignment)** và **Chợ việc tự do (Open Work)**. Vai trò và kỹ năng hỗ trợ đối chiếu mức phù hợp; thiếu kỹ năng không chặn gửi yêu cầu.
 * **Quản trị tắc nghẽn (Blocker):** Theo dõi chặt chẽ các trở ngại khách quan và ràng buộc thứ tự công việc (*Finish-to-Start Dependency*).
 * **Động cơ rủi ro xác định (Rule-based Risk Engine):** Phân loại rủi ro (*Low / Medium / High*) theo rule và lưu evidence đối chiếu được. Bộ rule R01–R13 chạy ở backend, mỗi kết quả kèm phiên bản rule và mức đủ dữ liệu.
 * **Cố vấn AI (Human-in-the-Loop):** AI phân tích nguyên nhân gốc rễ và đề xuất phương án xử lý; quyết định can thiệp hoàn toàn do Quản lý thực hiện và lưu lại nhật ký kiểm toán (*Audit Log*).
@@ -46,19 +46,21 @@ Dự án được thực hiện bởi nhóm 4 sinh viên:
 
 Hệ thống bao gồm hai thành phần chính: **Backend API (NestJS + PostgreSQL)** và **Frontend Client (Next.js)**. Bạn có thể khởi chạy toàn bộ luồng Web–API–DB theo các bước dưới đây.
 
-### 4.1. Danh Sách Tài Khoản Mẫu (Dữ Liệu Seed Của Khôi)
+### 4.1. Danh Sách Tài Khoản Mẫu
 
-Sau khi chạy lệnh `npm run db:seed` ở backend, cơ sở dữ liệu sẽ được nạp sẵn 3 tài khoản người dùng mẫu và 1 không gian làm việc thử nghiệm:
+Sau khi chạy `npm run db:seed` ở backend, cơ sở dữ liệu có sẵn 5 tài khoản và workspace **Marketing Demo**:
 
-|     STT     | Vai trò                                   | Tên hiển thị          | Email đăng nhập       | Mật khẩu mặc định  |
-| :---------: | :----------------------------------------- | :----------------------- | :----------------------- | :---------------------- |
-| **1** | **Trưởng nhóm (Manager)**         | Trưởng nhóm Marketing | `manager@example.com`  | `change_me_demo_only` |
-| **2** | **Thành viên (Member - Content)**  | Chuyên viên nội dung  | `content@example.com`  | `change_me_demo_only` |
-| **3** | **Thành viên (Member - Designer)** | Thiết kế đồ họa     | `designer@example.com` | `change_me_demo_only` |
+| Email đăng nhập | Vai trò trong Marketing Demo |
+| --- | --- |
+| `manager@example.com` | Manager của workspace, thành viên team Marketing và Ads |
+| `content@example.com` | Thành viên team Marketing, nội dung |
+| `designer@example.com` | Thành viên team Marketing, thiết kế |
+| `ads@example.com` | An, thành viên team Ads |
+| `outsider@example.com` | Tài khoản ngoài workspace, dùng để thử phân quyền |
 
-* **Workspace mẫu:** `Marketing Demo` (đã liên kết sẵn 3 tài khoản trên với vai trò tương ứng và 3 task mẫu).
-* **Mật khẩu:** Quy định bởi biến môi trường `SEED_DEMO_PASSWORD` trong `backend/.env` (giá trị mặc định trong `.env.example` là `change_me_demo_only`).
-* *Lưu ý:* Bạn cũng có thể bấm **"Đăng ký ngay"** trên giao diện Web để tạo tài khoản cá nhân mới hoàn toàn độc lập.
+* **Mật khẩu chung:** giá trị `SEED_DEMO_PASSWORD` trong `backend/.env` (mặc định trong `.env.example` là `change_me_demo_only`).
+* **Dữ liệu mẫu:** milestone Campaign Launch gồm hai việc viết nội dung và thiết kế poster của team Marketing; việc chạy quảng cáo của team Ads phải chờ poster xong.
+* *Lưu ý:* seed đưa ba việc mẫu về trạng thái ban đầu, chỉ chạy trên database demo. Bạn cũng có thể bấm **"Đăng ký ngay"** trên giao diện Web để tạo tài khoản mới.
 
 ---
 
@@ -74,6 +76,7 @@ cd backend
 Copy-Item .env.example .env
 # (Trên macOS/Linux: cp .env.example .env)
 # Mở backend/.env và đặt CORS_ORIGIN=http://localhost:3300 (file mẫu đang để cổng 3000)
+# Muốn dùng trợ lý AI: điền thêm GEMINI_API_KEY; để trống thì các phần khác vẫn chạy
 
 # 3. Khởi động cơ sở dữ liệu PostgreSQL 17 qua Docker
 docker compose up -d
@@ -84,7 +87,7 @@ npm ci
 # 5. Triển khai schema cơ sở dữ liệu (Migration)
 npm run db:deploy
 
-# 6. Nạp dữ liệu mẫu (Seed 3 tài khoản và Workspace demo)
+# 6. Nạp dữ liệu mẫu (5 tài khoản và workspace demo)
 npm run db:seed
 
 # 7. Khởi động máy chủ backend NestJS
@@ -127,6 +130,10 @@ Frontend Web Client sẽ hoạt động tại: **`http://localhost:3300`**
    - **Mật khẩu:** giá trị `SEED_DEMO_PASSWORD` trong `backend/.env`
 3. Sau khi đăng nhập thành công, chọn Workspace **Marketing Demo** để vào Bàn làm việc điều hành dự án.
 4. Để đăng xuất, bấm vào nút **Đăng xuất** ở góc dưới thanh Sidebar hoặc trên thanh Header.
+
+---
+
+> **Môi trường demo riêng, sao lưu và rollback:** xem [Runbook WP-046](docs/delivery/CWRM-70-runbook.md).
 
 ---
 

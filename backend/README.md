@@ -12,6 +12,12 @@ Khung API NestJS 12 dùng PostgreSQL và Prisma 7 cho nền tảng điều phố
 
 Chạy các lệnh theo thứ tự từ thư mục `backend/`.
 
+> **Kiểm tra trước khi chạy:**
+>
+> - Nếu đã có `.env`, bỏ qua lệnh sao chép để không ghi đè cấu hình đang dùng.
+> - Trước `db:deploy` và `db:seed`, xem `DATABASE_URL` và tên cụm Docker (`docker compose ls`) có đúng môi trường định dùng không.
+> - Không chạy `db:seed` trên database dev hoặc UAT đang có dữ liệu làm việc: lệnh này đưa ba task mẫu về trạng thái ban đầu. Để demo, dùng môi trường riêng theo [Runbook WP-046](../docs/delivery/CWRM-70-runbook.md).
+
 PowerShell:
 
 ```powershell
@@ -68,32 +74,27 @@ Chạy unit test bằng `npm test` và e2e không cần database bằng `npm run
 
 ## Tài khoản demo
 
-Seed tạo ba tài khoản giả:
+Seed FINAL-05 tạo năm tài khoản giả dùng chung mật khẩu từ `SEED_DEMO_PASSWORD` ở `.env`:
 
-- `manager@example.com` — Trưởng nhóm Marketing.
-- `content@example.com` — Chuyên viên nội dung.
-- `designer@example.com` — Thiết kế đồ họa.
+- `manager@example.com` là Manager của Marketing Demo, thành viên của cả team Marketing và Ads, đồng thời là A của cả ba task.
+- `content@example.com` thuộc Marketing, Main Role Content, skill Copywriting, capacity đã duyệt 20 giờ.
+- `designer@example.com` thuộc Marketing, Main Role Designer, skill Figma, capacity khai 15 giờ đang chờ duyệt.
+- `ads@example.com` là An, Member của Marketing Demo và thành viên team Ads.
+- `outsider@example.com` là tài khoản ngoài Marketing Demo.
 
-Cả ba dùng mật khẩu được đặt trong `SEED_DEMO_PASSWORD` ở `.env`. README và mã nguồn không chứa mật khẩu thực.
+Milestone Campaign Launch thuộc Marketing, gồm Content (Direct) và Poster (Open Work). Task Ads (Direct) thuộc team Ads, không có milestone, và phụ thuộc Finish-to-Start vào Poster.
 
-Dữ liệu demo theo kịch bản Marketing: workspace "Marketing Demo", team "Marketing", role Content và Designer, skill Copywriting và Figma, milestone "Campaign Launch" và ba task (viết nội dung, thiết kế poster, chạy quảng cáo). Trong team Marketing, `content` có Main Role Content và `designer` có Main Role Designer; `manager` không có Main Role. Capacity tuần: `content` đã được duyệt 20 giờ (version 2), `designer` đã khai 15 giờ và đang chờ duyệt (version 1), `manager` chưa khai (NOT_DECLARED).
+Mỗi lần chạy lại seed, ba task về `TO_DO`, progress 0 và hạn tính lại từ thời điểm chạy (Poster còn 40 giờ). Assignment, blocker, audit và capacity đã phát sinh vẫn được giữ, nên seed không phải lệnh reset.
 
-Mỗi lần chạy lại `npm run db:seed`, ba task demo được đưa về `TO_DO`, progress 0 và hạn được tính lại từ thời điểm chạy (poster còn 40 giờ). Dữ liệu khác bạn tự tạo không bị xóa.
-
-Muốn xóa sạch database để làm lại từ đầu:
-
-```bash
-docker compose down -v
-npm run db:up
-npm run db:deploy
-npm run db:seed
-```
+Muốn làm lại demo từ đầu, tạo một database demo mới hoặc khôi phục bản sao baseline vào database riêng, theo [mục 3](../docs/delivery/CWRM-70-runbook.md#3-cấu-hình-và-cài-backend) và [mục 7](../docs/delivery/CWRM-70-runbook.md#7-rollback--cơ-chế-đề-xuất-để-kiểm-chứng-độc-lập) của Runbook.
 
 ## Cấu hình môi trường
 
 Sao chép `.env.example` thành `.env` rồi điều chỉnh các giá trị cho máy cá nhân. Các giá trị mẫu trong file chỉ phục vụ phát triển cục bộ. Nếu đổi `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` hoặc `POSTGRES_PORT`, hãy cập nhật `DATABASE_URL` tương ứng.
 
 `DATABASE_URL` và `JWT_SECRET` bắt buộc. `JWT_SECRET` sau khi bỏ khoảng trắng hai đầu phải dài ít nhất 32 ký tự; giá trị mẫu trong `.env.example` chỉ dùng trên máy cá nhân. `JWT_EXPIRES_IN_SECONDS` mặc định là `3600` và nhận số nguyên từ `60` đến `86400`. `BCRYPT_COST` mặc định là `10` và nhận số nguyên từ `4` đến `15`. `PORT` mặc định là `3001`, `CORS_ORIGIN` mặc định là `http://localhost:3000`, và `NODE_ENV` mặc định là `development`. `CORS_ORIGIN` nhận nhiều origin, phân tách bằng dấu phẩy. Mật khẩu demo bắt buộc khi chạy seed.
+
+`GEMINI_API_KEY` và `GEMINI_MODEL` dùng cho chat AI, không bắt buộc. Thiếu key thì gửi câu hỏi trả 502 `AI_PROVIDER_ERROR`, các phần khác vẫn chạy. Model mặc định là `gemini-3.1-flash-lite`.
 
 `TEST_DATABASE_URL` chỉ dùng cho `npm run test:int`. Database trong URL này phải riêng cho kiểm thử và tên phải kết thúc bằng `_test`; ví dụ trong `.env.example` trỏ tới `cwrm_test` trên cổng `5433`.
 
@@ -127,7 +128,7 @@ backend/
 
 ## Phạm vi hiện tại
 
-Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. WP-015B thêm Milestone API (4 endpoint) theo revision `0.3.6-draft`. WP-024A (CWRM-44) thêm Direct Assignment (6 endpoint), WP-025 (CWRM-50) thêm Open Work (10 endpoint), WP-024B (CWRM-49) thêm withdrawal và replacement (6 endpoint). WP-026 (CWRM-51) thêm RACI, checklist, xác nhận của R và luồng Start/Review/Approve/Return (12 endpoint). WP-036 (CWRM-52) thêm progress, can thiệp của Manager, effort theo R, blocker, BLOCKED/unblock, comment, Work Update và dependency (19 endpoint). WP-037 (CWRM-53) thêm risk snapshot hiện hành, lịch sử và đánh giá MANUAL (3 endpoint), cùng alert của người nhận (2 endpoint), dashboard Manager và My Work (2 endpoint), trường `risk` và bộ lọc `riskLevel` của Task trên dữ liệu thật. Chưa triển khai AI.
+Backend hiện có đăng ký, đăng nhập, đăng xuất, đọc/cập nhật tài khoản hiện tại, tạo/liệt kê/đọc/cập nhật workspace, health API, Swagger, xử lý lỗi, migration và seed. Mọi route đều cần Bearer token trừ `GET /api/v1/health`, `POST /api/v1/auth/register` và `POST /api/v1/auth/login`. Workspace chỉ cho phép thành viên ACTIVE; đổi tên yêu cầu vai trò MANAGER. WP-014B (CWRM-33) thêm member, invitation, team và Main Role, danh mục role/skill, my-skills và capacity tuần theo contract `0.3.4-draft` (PM nghiệm thu nội dung contract 30/11/2026 ở CWRM-33 #10245; thành baseline khi PR #10 merge), cùng bảng `audit_logs` dùng chung. WP-015A (CWRM-34) thêm Task CRUD Core (5 endpoint) theo cùng contract, P-02 cho bộ lọc chưa hỗ trợ. WP-015B thêm Milestone API (4 endpoint) theo revision `0.3.6-draft`. WP-024A (CWRM-44) thêm Direct Assignment (6 endpoint), WP-025 (CWRM-50) thêm Open Work (10 endpoint), WP-024B (CWRM-49) thêm withdrawal và replacement (6 endpoint). WP-026 (CWRM-51) thêm RACI, checklist, xác nhận của R và luồng Start/Review/Approve/Return (12 endpoint). WP-036 (CWRM-52) thêm progress, can thiệp của Manager, effort theo R, blocker, BLOCKED/unblock, comment, Work Update và dependency (19 endpoint). WP-037 (CWRM-53) thêm risk snapshot hiện hành, lịch sử và đánh giá MANUAL (3 endpoint), cùng alert của người nhận (2 endpoint), dashboard Manager và My Work (2 endpoint), trường `risk` và bộ lọc `riskLevel` của Task trên dữ liệu thật. WP-040A/WP-040B (CWRM-46, CWRM-47) thêm hội thoại AI riêng theo task (3 endpoint), gọi Gemini từ server.
 
 Các endpoint đã có:
 
@@ -169,6 +170,10 @@ Thêm ở WP-025 (10 endpoint):
 Thêm ở WP-024B (6 endpoint):
 
 - `POST /assignments/{assignmentId}/withdrawal-requests`, `GET /workspaces/{workspaceId}/withdrawal-requests`, `POST /withdrawal-requests/{requestId}/cancel|approve|reject`, `POST /assignments/{assignmentId}/replacements`
+
+Thêm ở WP-040A (3 endpoint):
+
+- `GET`/`DELETE /tasks/{taskId}/ai-thread`, `POST /tasks/{taskId}/ai-thread/messages`
 
 Tất cả nằm dưới tiền tố `/api/v1`.
 
