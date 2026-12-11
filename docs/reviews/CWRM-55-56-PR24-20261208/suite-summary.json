@@ -1,0 +1,26 @@
+[
+  {
+    "file": "results.json",
+    "total": 22,
+    "pass": 22,
+    "fail": 0
+  },
+  {
+    "file": "extra-results.json",
+    "total": 7,
+    "pass": 7,
+    "fail": 0
+  },
+  {
+    "file": "browser-followup-results.json",
+    "total": 10,
+    "pass": 10,
+    "fail": 0
+  },
+  {
+    "file": "more-browser-results.json",
+    "total": 12,
+    "pass": 12,
+    "fail": 0
+  }
+]

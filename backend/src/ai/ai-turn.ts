@@ -84,7 +84,10 @@ export function failedResponse(
 function fallbackExplanation(context: AiContext | null): string | null {
   if (!context?.snapshotId) return null;
   const evidence = context.evidence
-    .filter(({ value }) => value !== null && value !== '')
+    .filter(
+      ({ provenance, value }) =>
+        provenance === 'SNAPSHOT_EVIDENCE' && value !== null && value !== '',
+    )
     .slice(0, 6)
     .map(({ ruleId, field, value, unit }) => {
       const label = ruleId ? `${ruleId} ${field}` : field;
@@ -187,11 +190,17 @@ function safeText(value: unknown, maxBytes: number): value is string {
   );
 }
 
-/** Ban's adapter validates factual claims. The persistence boundary also checks shape and references. */
+export type CheckedProviderResult =
+  | Extract<ProviderResult, { ok: false }>
+  | (Extract<ProviderResult, { ok: true }> & {
+      evidenceRefs: { snapshotId: string; evidenceId: string }[];
+    });
+
+/** Check all selections against the projected, currently authorized context before deriving citations. */
 export function checkProviderResult(
   result: ProviderResult,
   context: AiContext,
-): ProviderResult {
+): CheckedProviderResult {
   if (
     result?.ok === false &&
     isProviderError(result.errorCode) &&
@@ -222,19 +231,25 @@ export function checkProviderResult(
     return invalidOutput;
   }
 
-  const allowed = new Set(
-    context.snapshotId ? context.evidence.map(({ id }) => id) : [],
-  );
+  const allowed = new Map(context.evidence.map((fact) => [fact.id, fact]));
+  const evidenceIds = [...new Set(result.evidenceIds)];
   if (
     result.evidenceIds.length > allowed.size ||
-    result.evidenceIds.some((id) => !allowed.has(id))
+    evidenceIds.some((id) => !allowed.has(id))
   ) {
     return invalidOutput;
   }
+  const { snapshotId } = context;
   return {
     ok: true,
     content: result.content,
-    evidenceIds: [...new Set(result.evidenceIds)],
+    evidenceIds,
+    evidenceRefs:
+      snapshotId === null
+        ? []
+        : evidenceIds
+            .filter((id) => allowed.get(id)?.provenance === 'SNAPSHOT_EVIDENCE')
+            .map((evidenceId) => ({ snapshotId, evidenceId })),
     suggestions: result.suggestions.map(({ title, description }) => ({
       title,
       description,

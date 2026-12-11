@@ -1,0 +1,37 @@
+[
+  {
+    "name": "Stale decision UI shows conflict and does not overwrite",
+    "pass": true
+  },
+  {
+    "name": "Other tab decision preserved",
+    "pass": true
+  },
+  {
+    "name": "Member list load error is visible and mutation disabled",
+    "pass": true
+  },
+  {
+    "name": "Filtered pagination metadata matches server",
+    "pass": true,
+    "details": {
+      "note": "CLOSED data does not exceed one page"
+    }
+  },
+  {
+    "name": "Changing state resets page",
+    "pass": true,
+    "details": {
+      "before": "http://localhost:3161/open-work?state=CLOSED&page=1",
+      "after": "http://localhost:3161/open-work?state=NOT_OPENED"
+    }
+  },
+  {
+    "name": "Out-of-range redirect preserves filter",
+    "pass": true
+  },
+  {
+    "name": "PostgreSQL persists ended history and audit",
+    "pass": true
+  }
+]

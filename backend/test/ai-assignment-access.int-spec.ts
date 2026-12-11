@@ -21,6 +21,7 @@ import { configureApp } from '../src/app.setup.js';
 import { AssignmentService } from '../src/assignment/assignment.service.js';
 import { validateEnv } from '../src/config/env.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { RiskAiContext } from '../src/risk/risk-ai-context.js';
 import { clearPublicTables, createIntegrationApp } from './int-test-helpers.js';
 import {
   addToTeam,
@@ -38,7 +39,8 @@ const context: AiContext = {
   visibilityKey: 'task:metadata',
   evidence: [
     {
-      id: 'task-progress',
+      id: 'snapshot-progress',
+      provenance: 'SNAPSHOT_EVIDENCE',
       source: 'task',
       field: 'progress',
       value: 30,
@@ -50,7 +52,7 @@ const context: AiContext = {
 const success = {
   ok: true,
   content: 'Private provider answer',
-  evidenceIds: ['task-progress'],
+  evidenceIds: ['snapshot-progress'],
   suggestions: [],
   provider: 'test-provider',
   model: 'test-model',
@@ -461,7 +463,7 @@ describe('WP-040A · real Assignment Access in PostgreSQL', () => {
     expect(await prisma.aiMessage.count()).toBe(2);
   });
 
-  it('uses the exported AssignmentService and fails closed without Risk Context', async () => {
+  it('uses AssignmentService and returns visible task evidence from Risk Context', async () => {
     const [pending] = await assign(member);
     await respond(member, pending);
     const productionApp = await createIntegrationApp();
@@ -469,7 +471,8 @@ describe('WP-040A · real Assignment Access in PostgreSQL', () => {
       expect(productionApp.get(AI_ASSIGNMENT_ACCESS)).toBe(
         productionApp.get(AssignmentService),
       );
-      const productionContext = productionApp.get<AiContextPort>(AI_CONTEXT);
+      const productionContext: AiContextPort = productionApp.get(RiskAiContext);
+      expect(productionApp.get(AI_CONTEXT)).toBe(productionContext);
       const task = await prisma.task.findUniqueOrThrow({
         where: { id: taskId },
       });
@@ -482,29 +485,44 @@ describe('WP-040A · real Assignment Access in PostgreSQL', () => {
         taskVersion: task.version,
       } as const;
       await prisma.$transaction(async (tx) => {
-        expect(await productionContext.readCurrent(tx, scope)).toBeNull();
+        const taskKey = `v1:task:${taskId}`;
+        const current = await productionContext.readCurrent(tx, scope);
+        expect(current?.visibilityKey).toBe(taskKey);
+        expect(current?.evidence).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              id: 'task-progress',
+              field: 'progress',
+              provenance: 'TASK_FACT',
+            }),
+          ]),
+        );
         expect(
-          await productionContext.readVisibleKeys(tx, scope, ['task:metadata']),
-        ).toEqual([]);
+          await productionContext.readVisibleKeys(tx, scope, [
+            taskKey,
+            'task:metadata',
+          ]),
+        ).toEqual([taskKey]);
       });
       await api(productionApp, member).get(path()).expect(200);
       await api(productionApp, backup).get(path()).expect(403);
-      const denied = await api(productionApp, member)
+      await api(productionApp, backup)
         .post(`${path()}/messages`)
         .send({ content: 'Question', clientMessageId: randomUUID() })
-        .expect(422);
-      expect(denied.body.error.code).toBe('AI_CONTEXT_UNAVAILABLE');
+        .expect(403);
       expect(await prisma.aiThread.count()).toBe(0);
     } finally {
       await productionApp.close();
     }
   });
 
-  it('registers Gemini and Assignment Access without invoking Gemini when Risk Context is unavailable', async () => {
+  it('wires the real Risk Context to Gemini and maps an isolated provider failure to 502', async () => {
     const [pending] = await assign(member);
     await respond(member, pending);
     const productionApp = await createIntegrationApp();
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('QA provider fixture unavailable'));
     try {
       const provider = productionApp.get<RiskChatProvider>(AI_PROVIDER);
       expect(provider).toBeInstanceOf(GeminiRiskChatProvider);
@@ -519,8 +537,8 @@ describe('WP-040A · real Assignment Access in PostgreSQL', () => {
             content: 'Is Risk Context available?',
             clientMessageId: randomUUID(),
           })
-          .expect(422);
-        expect(denied.body.error.code).toBe('AI_CONTEXT_UNAVAILABLE');
+          .expect(502);
+        expect(denied.body.error.code).toBe('AI_PROVIDER_ERROR');
       }
       await api(productionApp, backup)
         .post(`${path()}/messages`)
@@ -529,16 +547,75 @@ describe('WP-040A · real Assignment Access in PostgreSQL', () => {
           clientMessageId: randomUUID(),
         })
         .expect(403);
-      expect(generateSpy).not.toHaveBeenCalled();
-      expect(fetchSpy).not.toHaveBeenCalled();
-      expect(await prisma.aiThread.count()).toBe(0);
-      expect(await prisma.aiMessage.count()).toBe(0);
+      expect(generateSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      const stored = await prisma.aiMessage.findMany({
+        where: { role: 'ASSISTANT' },
+        select: { status: true, errorCode: true, content: true },
+      });
+      expect(stored).toEqual(
+        Array.from({ length: 2 }, () => ({
+          status: 'FAILED',
+          errorCode: 'AI_PROVIDER_ERROR',
+          content: '',
+        })),
+      );
     } finally {
       fetchSpy.mockRestore();
       await productionApp.close();
     }
   });
 
-  it.todo('covers Withdrawal revocation once CWRM-49 is merged');
-  it.todo('covers Replacement access once CWRM-49 is merged');
+  it('keeps access while a Withdrawal is PENDING and revokes it once the Manager approves', async () => {
+    const forMember = await acceptTwo();
+    const requested = await api(app, member)
+      .post(`/assignments/${forMember.id}/withdrawal-requests`)
+      .send({ reason: 'Overloaded', expectedVersion: forMember.version })
+      .expect(201);
+
+    await send(member, 'Still mine while pending').expect(200);
+
+    await api(app, manager)
+      .post(`/withdrawal-requests/${requested.body.id}/approve`)
+      .send({ expectedVersion: requested.body.version })
+      .expect(200);
+
+    generate.mockClear();
+
+    await api(app, member).get(path()).expect(403);
+    const denied = await send(member, 'After approval').expect(403);
+    expect(denied.body.error.code).toBe('FORBIDDEN');
+    expect(generate).not.toHaveBeenCalled();
+
+    expect(
+      await prisma.aiMessage.count({
+        where: { content: 'After approval' },
+      }),
+    ).toBe(0);
+
+    await send(backup, 'Remaining R still allowed').expect(200);
+  });
+
+  it('grants a Replacement access only after Accept and revokes the replaced R atomically', async () => {
+    const [pending] = await assign(member);
+    const forMember = await respond(member, pending);
+
+    const offer = await api(app, manager)
+      .post(`/assignments/${forMember.id}/replacements`)
+      .send({
+        replacementUserId: backup.id,
+        reason: 'Handover',
+        expectedVersion: forMember.version,
+      })
+      .expect(201);
+
+    await send(backup, 'Before accept').expect(403);
+    await send(member, 'Old R before accept').expect(200);
+
+    await respond(backup, offer.body as AssignmentRef);
+
+    await send(backup, 'After accept').expect(200);
+    await api(app, member).get(path()).expect(403);
+    await send(member, 'Old R after accept').expect(403);
+  });
 });

@@ -1,0 +1,48 @@
+{
+  "frontendBase": "398941a0f6db5e5bb71a5f9185f83e65a7a52847",
+  "backend": "276576a0db6dbc2a8ed86eea738f6223fe7224be",
+  "qaSourceUnchangedExceptTestScript": true,
+  "files": [
+    {
+      "file": "frontend/package.json",
+      "sha256": "6c0fe4890fc35c5b66412f7a780b7d5259b04894d9bbbcfa00965558e5bac75e",
+      "sha256GitBlob": "6c0fe4890fc35c5b66412f7a780b7d5259b04894d9bbbcfa00965558e5bac75e"
+    },
+    {
+      "file": "frontend/src/app/(protected)/(workspace)/open-work/page.tsx",
+      "sha256": "fbe01ca1860e375b1ebe88aa09c094eedc2d8a7abe9cd9c9ea833a04d1857ed9",
+      "sha256GitBlob": "fbe01ca1860e375b1ebe88aa09c094eedc2d8a7abe9cd9c9ea833a04d1857ed9"
+    },
+    {
+      "file": "frontend/src/app/(protected)/(workspace)/tasks/[id]/page.tsx",
+      "sha256": "63035c65afce9b5bd08d7af4b77d92cbcef74fc3d8f687fc534f2c3a7bf870c0",
+      "sha256GitBlob": "63035c65afce9b5bd08d7af4b77d92cbcef74fc3d8f687fc534f2c3a7bf870c0"
+    },
+    {
+      "file": "frontend/src/app/api/withdrawals/[...segments]/route.ts",
+      "sha256": "c96c706af4d91c28f9fe9fbcc0ea5439ed28be0ddca583e8d167dbd6ab13f43a",
+      "sha256GitBlob": "c96c706af4d91c28f9fe9fbcc0ea5439ed28be0ddca583e8d167dbd6ab13f43a"
+    },
+    {
+      "file": "frontend/src/components/assignment/withdrawal-panel.tsx",
+      "sha256": "f6775647248e3294a563b9aefe083bfaad9dd2023af42b9c4c766f27fde01b9d",
+      "sha256GitBlob": "f6775647248e3294a563b9aefe083bfaad9dd2023af42b9c4c766f27fde01b9d"
+    },
+    {
+      "file": "frontend/src/lib/assignment/open-work-query.ts",
+      "sha256": "62e44bada96ab4b92a5444b90b67e6777472ebfb7518d0837487d0899e51d3bc",
+      "sha256GitBlob": "62e44bada96ab4b92a5444b90b67e6777472ebfb7518d0837487d0899e51d3bc"
+    },
+    {
+      "file": "frontend/src/lib/assignment/withdrawal.ts",
+      "sha256": "51d410ecc488a45315c35c57d01087898cf1932478547a33f4a9821a4a631b3f",
+      "sha256GitBlob": "51d410ecc488a45315c35c57d01087898cf1932478547a33f4a9821a4a631b3f"
+    },
+    {
+      "file": "frontend/src/lib/assignment/withdrawal.test.ts",
+      "sha256": "8d99684c79a90f62b7e44e3757e2ff54b1bcadcbfaf0350d92e097d4b51847ca",
+      "sha256GitBlob": "8d99684c79a90f62b7e44e3757e2ff54b1bcadcbfaf0350d92e097d4b51847ca"
+    }
+  ],
+  "note": "sha256 is the tested Windows working file; sha256GitBlob hashes staged content after Git line-ending normalization."
+}

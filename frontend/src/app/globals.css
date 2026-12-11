@@ -3006,3 +3006,7 @@ h3 {
   .team-inline-form .field { min-width: 0; width: 100%; }
   .team-inline-form .button { width: 100%; justify-content: center; }
 }
+
+/* Keyboard entry point for repeated application navigation. */
+.skip-content-link{position:fixed;left:12px;top:-100px;z-index:1000;padding:12px 16px;border-radius:8px;background:var(--surface);color:var(--text);border:2px solid var(--accent)}
+.skip-content-link:focus{top:12px}

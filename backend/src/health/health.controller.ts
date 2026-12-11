@@ -1,6 +1,7 @@
 import { Controller, Get, Logger } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ApiException } from '../common/errors/api.exception.js';
+import { failureReason } from '../common/errors/failure-reason.js';
 import { Public } from '../auth/auth.decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -32,13 +33,9 @@ export class HealthController {
       await this.prisma.$queryRaw`SELECT 1`;
       return { status: 'ok' };
     } catch (error) {
-      // Ghi dòng đầu của thông báo lỗi để biết nguyên nhân; response không chứa thông tin này.
-      const reason =
-        error instanceof Error
-          ? (error.message.split(/\r?\n/)[0] ?? '').slice(0, 200)
-          : 'lỗi không xác định';
+      // Nguyên nhân chỉ ghi vào log máy chủ; response không chứa thông tin này.
       this.logger.warn(
-        `Health check không truy vấn được cơ sở dữ liệu: ${reason}`,
+        `Health check không truy vấn được cơ sở dữ liệu: ${failureReason(error)}`,
       );
       throw new ApiException(
         'SERVICE_UNAVAILABLE',

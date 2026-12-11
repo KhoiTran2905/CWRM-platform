@@ -33,6 +33,7 @@ import {
   TaskRolePatchRequest,
 } from './assignment.dto.js';
 import { AssignmentService } from './assignment.service.js';
+import { AssignmentReplacementRequest } from './withdrawal.dto.js';
 
 @ApiTags('Assignment')
 @ApiBearerAuth()
@@ -100,6 +101,26 @@ export class AssignmentController {
     @Body() body: ReasonVersionRequest,
   ) {
     return this.assignments.managerEnd(assignmentId, account.id, body);
+  }
+
+  @Post('assignments/:assignmentId/replacements')
+  @RequirePermission('WORKSPACE_MANAGER', 'assignment')
+  @ApiOperation({ operationId: 'createAssignmentReplacement' })
+  @ApiCreatedResponse({
+    description: 'Assignment replacement PENDING_ACCEPTANCE',
+  })
+  createReplacement(
+    @CurrentWorkspace() access: WorkspaceAccess,
+    @CurrentUser() account: AuthenticatedAccount,
+    @Param('assignmentId') assignmentId: string,
+    @Body() body: AssignmentReplacementRequest,
+  ) {
+    return this.assignments.createReplacement(
+      assignmentId,
+      access,
+      account.id,
+      body,
+    );
   }
 
   @Patch('assignments/:assignmentId/task-role')

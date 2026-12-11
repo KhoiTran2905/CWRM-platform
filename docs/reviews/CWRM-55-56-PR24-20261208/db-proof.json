@@ -1,0 +1,20 @@
+{
+  "ended": [
+    {
+      "status": "ACCEPTED",
+      "endedReason": "WITHDRAWN",
+      "endedAt": "2026-12-07T17:27:43.786+00:00"
+    },
+    {
+      "status": "DECLINED",
+      "endedReason": "DECLINED",
+      "endedAt": "2026-12-07T17:27:46.36+00:00"
+    },
+    {
+      "status": "ACCEPTED",
+      "endedReason": "REPLACED",
+      "endedAt": "2026-12-07T17:27:48.985+00:00"
+    }
+  ],
+  "auditCount": 22
+}

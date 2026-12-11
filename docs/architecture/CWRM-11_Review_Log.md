@@ -592,3 +592,108 @@ PM xác minh delta cuối (#10356), ghi nhận Approve của Ban (#10360) và ph
 - **Trạng thái phiên bản** trong `info.description`: 0.3.6-draft ghi quyết định #10361 và merge commit. 0.3.5-draft ghi đã thành baseline trên main tại `544a5da`.
 - **QA độc lập:** Ban chạy ML-01/02 trên `f0de239`, PASS 2/2 với 30 kiểm tra HTTP, có đối chiếu PostgreSQL và audit (CWRM-39 #10402).
 - **Còn mở:** PM nghiệm thu AC3 của CWRM-39 và WP-015B. Phát hành contract không phải nghiệm thu implementation.
+
+## Revision 0.3.7-draft — quy ước API đã duyệt của CWRM-44/50/49 (08/12/2026)
+
+**Trạng thái:** Review Candidate. PM chấp thuận gom các quy ước đã duyệt vào một PR contract riêng ở CWRM-50 #10446 và CWRM-49 #10470. Nhánh `feature/CWRM-49-contract-0.3.7-draft` tách từ `main` `ea82d93` (đã có CWRM-44 và CWRM-50; contract lúc đó là `0.3.6-draft`). Các quy ước của CWRM-49 được dựng ở PR #24 (head `c2cfc62`), chưa merge. PM yêu cầu đồng bộ contract trước khi tích hợp #24 (#10470).
+
+**Phạm vi:** chỉ sửa mô tả operation, thêm trường `Task.myPendingWithdrawal`, thêm response 422 cho `withdrawOpenWorkRequest` và thêm mô tả cho hai trường `OpenWorkRequest.decidedByUserId` và `AssignmentReplacementRequest.taskRoleId`. Không thêm path, mã lỗi hay `x-permission`; không đổi ERD hay Architecture. Mọi nội dung trong revision này đều đã có trong mã. Các quy ước WP-026 (CWRM-51, PR #27) chưa được PM duyệt nên chưa đưa vào bản này.
+
+### Truy vết
+
+| Nguồn | Quy ước | Chỗ sửa trong contract |
+|---|---|---|
+| CWRM-44 #10430 | `createDirectAssignments` dùng version Task; `respond`, `manager-end` và `task-role` dùng version Assignment | Mô tả 4 operation |
+| CWRM-44 #10430 | Tạo, phản hồi hoặc kết thúc assignment làm tăng version Task | `createDirectAssignments`, `respondToDirectAssignment`, `managerEndAssignment` |
+| CWRM-44 #10430 | Người được giao ngoài team trả 400 VALIDATION_ERROR kèm `details.invalidUserIds` | `createDirectAssignments` |
+| CWRM-44 #10445 (C44-RV01) | Bộ lọc `responsibleUserId` chạy trên R Accepted chưa kết thúc, trước phân trang, giữ ACL | `listTasks` |
+| CWRM-50 #10431 | `apply`, `open`, `close` và `approve` dùng version Task | Mô tả 4 operation |
+| CWRM-50 #10431 | Request bị auto-reject do FILLED có `decidedByUserId = null` | `approveOpenWorkRequest`, `updateTaskRequiredPeople`, `OpenWorkRequest.decidedByUserId` |
+| CWRM-50 #10431 | Withdraw một request không còn PENDING trả 422 INVALID_STATE_TRANSITION | `withdrawOpenWorkRequest`, thêm response 422 |
+| CWRM-50 #10431 | Caller có TASK_ACCESS nhưng ngoài team nhận `canApply=false`, `blockedReason=null` | `checkOpenWorkEligibility` |
+| CWRM-50 #10446 (C50-RV01) | Bộ lọc `openWorkState` theo trạng thái thực tế, gồm cả TEMPORARILY_FULL, trước phân trang | `listTasks`; sau revision này chỉ `riskLevel` còn trả 422 FILTER_NOT_AVAILABLE |
+| CWRM-50 #10446 (C50-RV02) | Giảm `requiredPeople` xuống bằng `acceptedCount` thì đóng FILLED và reject Pending cùng transaction; tăng lại không tự mở lại | `updateTaskRequiredPeople` |
+| CWRM-49 #10447 (1) | Xin rút và tạo replacement dùng version Assignment; cancel, approve và reject dùng version Withdrawal Request | 5 operation withdrawal/replacement |
+| CWRM-49 #10447 (2) | Replacement không gửi `taskRoleId` thì kế thừa Task Role cũ, gửi null thì bỏ; không chuyển effort, checklist hay confirmation | `createAssignmentReplacement`, `AssignmentReplacementRequest.taskRoleId` |
+| CWRM-49 #10447 (3) | R cũ đã kết thúc trước khi R mới Accept thì kiểm slot trong transaction; hết slot trả 409 CAPACITY_EXCEEDED | `respondToDirectAssignment` |
+| CWRM-49 #10447 (4) | Withdrawal PENDING tự APPROVED khi assignment kết thúc qua replacement hoặc do Manager; audit phân biệt với việc Manager chủ động duyệt | `respondToDirectAssignment`, `managerEndAssignment` |
+| CWRM-49 #10447 (5) | Accept thêm khi đã là R trên cùng task trả 409 UNIQUE_CONFLICT | `respondToDirectAssignment` |
+| CWRM-49 #10447 (C49-RV01) | Lỗi guard R khi gỡ hoặc vô hiệu hóa membership kèm `details.lastResponsibleTaskIds` | `removeTeamMember`, `removeWorkspaceMembership`, `updateWorkspaceMembership` |
+| CWRM-49 #10470 (1) | Gỡ hợp lệ thì kết thúc assignment chưa kết thúc của người bị gỡ cùng transaction: ENDED_BY_MANAGER cho R, CANCELLED_BY_MANAGER cho lời giao Pending; Withdrawal PENDING tự APPROVED | 3 operation membership |
+| CWRM-49 #10470 (2) | Còn assignment trên task REVIEW thì trả 422 ASSIGNMENT_CHANGE_NOT_ALLOWED_IN_REVIEW kèm `details.taskIds`, không đổi gì | 3 operation membership |
+| CWRM-49 #10470 (3) | `Task.myPendingWithdrawal: { id, assignmentId, version } \| null`, chỉ trả cho chính người xin rút; GET detail và list đều có | Schema `Task` (thêm vào `required` và ví dụ), `cancelWithdrawalRequest` |
+| CWRM-49 #10488 (C49-RV01.1) | Khóa Task theo thứ tự id trước membership; có assignment mới ngoài tập đã khóa thì rollback và chạy lại, tối đa 3 lượt; hết lượt trả 409 VERSION_CONFLICT, không có `details.currentVersion`, client tải lại rồi mới làm lại | 3 operation membership |
+| CWRM-49 #10489 (C28-RV01) | Description dạng plain scalar chứa ` #<id>` bị YAML hiểu phần sau là comment. 18 description chuyển sang chuỗi trong ngoặc kép | 18 description trong `paths` |
+| CWRM-49 #10489 (C28-RV02) | `myPendingWithdrawal` chỉ trả request PENDING của chính caller có R Accepted còn hiệu lực, không trả của người khác kể cả khi caller là Manager; không có thì null | Schema `Task.myPendingWithdrawal` |
+
+### Minh chứng
+
+- `redocly lint` 2.x (recommended): hợp lệ, 3 cảnh báo, giống baseline `0.3.6-draft`.
+- Kiểm nội dung sau parse (C28-RV01): parse `openapi.yaml` bằng thư viện `yaml` 2.x, đếm tham chiếu `#<5 chữ số>` ngoài dòng comment và so với chuỗi sau parse. Trước khi sửa, 18 tham chiếu bị mất (5 mã comment Jira). Sau khi sửa, cả 61 tham chiếu còn đủ.
+- Đối chiếu với mã: CWRM-44/50 trên `main` `ea82d93` (`test:int` 89/89 khi smoke, CWRM-44 #10450). CWRM-49 trên PR #24 `c2cfc62` (`test:int` 108/108, CWRM-49 #10480).
+
+### Ghi chú
+
+- Các quy ước WP-026 (PM duyệt ở CWRM-51 #10490) và WP-036 (CWRM-52 #10493) được đưa vào contract trong PR #27 và #29, theo thứ tự merge #28 → #24 → #27 → #29.
+- `backend/README.md`, dòng trạng thái ERD và phiên bản Swagger trong `backend/src/main.ts` sẽ được cập nhật bằng PR metadata phát hành sau khi PM duyệt, như PR #20 của 0.3.6-draft.
+
+### Bổ sung WP-026 trong PR #27 (CWRM-51 #10490, 09/12/2026)
+
+PM duyệt 7 quy ước WP-026 và cho phép đưa delta contract vào PR #27 (#10490, C51-RV02). Phần này chỉ sửa mô tả và thêm response, không thêm path, mã lỗi hay `x-permission`.
+
+| Quy ước | Chỗ sửa trong contract |
+|---|---|
+| (1) Contacts/accountable/start/submit/approve/return dùng version Task; confirm/unconfirm dùng version Assignment; PATCH/DELETE checklist dùng version item | 10 operation tương ứng |
+| (2) Checklist/Confirmation cập nhật đồng hồ R13 nhưng không tăng Task.version; audit giữ actor, UTC, loại hoạt động, version đối tượng | `updateChecklistItem`, `confirmAssignmentWork` |
+| (3) Không phải R/A tương ứng trả 403 sau TASK_ACCESS; A không hợp lệ trả 422 ACCOUNTABLE_NOT_MANAGER | `submitTaskForReview`, `approveTaskResult`, `returnTaskForRework`, `confirmAssignmentWork`, `unconfirmAssignmentWork` |
+| (4) `reworkAssignmentIds` không thuộc R Accepted hiệu lực trả 400 kèm `details.invalidAssignmentIds` | `returnTaskForRework` |
+| (5) Submit không gửi `resultText`/`resultUrl` thì giữ giá trị cũ; `currentInProgressSince`/`currentReviewSince` theo chuyển trạng thái | `submitTaskForReview` |
+| (6) Checklist thuộc assignment của R Accepted; thứ tự position/createdAt/id; thêm cuối mặc định, không tự dồn position; giữ lịch sử | `listTaskChecklists`, `createChecklistItem` |
+| (7) Đặt lại đúng C/I hoặc A hiện tại là no-op; cho phép kiêm A/R với C/I, không cấp thêm quyền | `setTaskRaciContacts`, `transferAccountability` |
+| C51-RV02: response còn thiếu | `setTaskRaciContacts` thêm 409; `deleteChecklistItem` thêm 400, 409; `unconfirmAssignmentWork` thêm 400 |
+| C51-RV01: audit thay đổi checklist (action `CHECKLIST_CHANGED` hoặc `CHECKLIST_ITEM_UPDATED`, object `CHECKLIST_ITEM`) | `updateChecklistItem` |
+| #10490: thêm cuối khi position cuối đã là 2147483647 trả 400 kèm `details.fields.position`, không để lỗi 500 | `createChecklistItem` |
+
+Kiểm tra: parse YAML đủ 73/73 tham chiếu `#<id>`; `redocly lint` hợp lệ, 3 cảnh báo như baseline.
+
+### Bổ sung WP-036 trong PR #29 (CWRM-52 #10493, 09/12/2026)
+
+PM duyệt 5 quy ước WP-036, chốt Unblock bắt buộc reason, yêu cầu guard effort và ngữ nghĩa khoảng blocker liên tục (#10493). Không thêm path, mã lỗi hay `x-permission`.
+
+| Quy ước | Chỗ sửa trong contract |
+|---|---|
+| (1) Tạo/resolve blocker tăng Task.version; comment và Work Update không tăng | `createBlocker`, `resolveBlocker`, `createTaskComment`, `createWorkUpdate` |
+| (2) Can thiệp không có thay đổi thật trả 400, không tăng version, không audit, không reset R13 | `createManagerIntervention` |
+| (3) Task chưa có estimate chỉ cho allocation 0/null; allocation dương trả 422 EFFORT_ALLOCATION_EXCEEDED | `allocateAssignmentEffort` |
+| (4) Task DONE không nhận Work Update mới; giữ lịch sử và ACL | `createWorkUpdate` |
+| (5) Can thiệp đổi progress ghi thêm `progress_updates` với note = reason, không reset R13 | `createManagerIntervention` |
+| Unblock bắt buộc reason không rỗng | `unblockTask`, schema `TaskUnblockRequest` (`required` thêm `reason`, `minLength: 1`, `maxLength: 10000`) |
+| C52-RV01: `openBlockerSince` là đầu khoảng blocker liên tục, chỉ kết thúc khi không còn blocker OPEN | Schema `Task.openBlockerSince` |
+| C52-RV02: PATCH task không hạ estimate dưới tổng allocation của R còn hiệu lực, không đặt null khi còn allocation dương | `updateTask` |
+| C52-RV03: Work Update ghi audit cùng transaction, giữ Task.version lúc ghi; bị từ chối thì không ghi | `createWorkUpdate` |
+
+Kiểm tra: parse YAML đủ 82/82 tham chiếu `#<id>`; `redocly lint` hợp lệ, 3 cảnh báo như baseline.
+
+### Bổ sung WP-037 trong PR #31 (CWRM-53 #10575, #10601, 10/12/2026)
+
+PM chốt C53-D01–D11 (#10575) và yêu cầu C53-RV01–RV05 trước khi merge (#10601). Không thêm path, mã lỗi hay `x-permission`.
+
+| Quyết định | Chỗ sửa |
+|---|---|
+| C53-D01: allowlist workload R09 của R khác dành cho Member | `getCurrentTaskRisk` |
+| C53-D02: MANUAL trên task DONE trả 422 RISK_INPUT_INVALID, field `status` | `evaluateTaskRisk` |
+| C53-D03: EVENT là vòng kiểm fingerprint 2 giây, không dùng event bus | Architecture §5 |
+| C53-D04: `alerts.task_id` nullable, thêm `alerts.milestone_id` UUID FK nullable | ERD logical, sơ đồ Mermaid, từ điển dữ liệu |
+| C53-D05: `alert_recipients.recipient_labels` là `VARCHAR(8)[]` với A/R/MANAGER | ERD sơ đồ, từ điển dữ liệu |
+| C53-D07 (RV02): sau lần đánh giá lỗi, snapshot cũ không hiện hành cho tới lần đánh giá thành công | Architecture §4 |
+| C53-D08 (RV03): `Task.risk`, bộ lọc `riskLevel`, hai dashboard chạy trên dữ liệu thật | `listTasks`, `Task.risk`, `getManagerDashboard`, `getMyWorkDashboard` |
+| RV04: mức alert tăng thì `readAt` của người nhận trở lại null | `markAlertRead`, Architecture §5, từ điển dữ liệu |
+| RV05: mark-read kiểm quyền và ghi trong cùng transaction | `markAlertRead` |
+
+Ba điểm do Khôi chọn khi hiện thực RV03, cần PM xác nhận:
+
+1. `Dashboard` thêm trường `riskNotCurrentTaskCount`, để số đếm từ snapshot cũ không bị hiểu là kết quả hiện tại.
+2. Bộ lọc `riskLevel` và `countsByRiskLevel` tính theo snapshot mới nhất, kể cả khi `isCurrent=false`. Nếu chỉ tính snapshot hiện hành, task vừa sửa sẽ biến mất khỏi danh sách trong khoảng 2 giây, và khi engine lỗi thì danh sách HIGH thành rỗng.
+3. Task DONE có `risk` là null vì không còn được đánh giá; snapshot cũ vẫn xem được ở lịch sử.
+
+Chưa làm: `GET /risk-rules` (không nằm trong RV03).

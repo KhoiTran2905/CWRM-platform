@@ -11,6 +11,8 @@ export interface AiCallerScope {
 
 export interface AiEvidence {
   id: string;
+  /** Snapshot evidence IDs belong to the persisted rows of the current snapshot. */
+  provenance: 'TASK_FACT' | 'SNAPSHOT_EVIDENCE';
   source: 'task' | 'evaluation' | 'rule' | 'impact';
   ruleId?: string;
   field: string;

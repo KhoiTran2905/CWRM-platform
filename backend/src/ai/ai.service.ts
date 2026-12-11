@@ -22,11 +22,7 @@ import {
 } from './ai.constants.js';
 import type { AiMessageCreateRequest } from './ai.dto.js';
 import { contextVisibilityKeys, projectContext } from './ai-evidence.js';
-import {
-  AI_PROVIDER,
-  type RiskChatProvider,
-  type ProviderResult,
-} from './ai-provider.port.js';
+import { AI_PROVIDER, type RiskChatProvider } from './ai-provider.port.js';
 import {
   aiContextChanged,
   aiContextUnavailable,
@@ -38,6 +34,7 @@ import {
   failedResponse,
   isProviderError,
   storedVisibilityKeys,
+  type CheckedProviderResult,
 } from './ai-turn.js';
 
 type Db = Prisma.TransactionClient;
@@ -346,7 +343,7 @@ export class AiService {
     thread: ThreadWithMessages,
     clientMessageId: string,
     question: string,
-    result: ProviderResult,
+    result: CheckedProviderResult,
     fingerprint: string,
     context: AiContext,
     taskVersion: number,
@@ -388,10 +385,7 @@ export class AiService {
           ? {
               status: 'SUCCESS',
               content: result.content,
-              evidenceRefs: result.evidenceIds.map((evidenceId) => ({
-                snapshotId: context.snapshotId,
-                evidenceId,
-              })),
+              evidenceRefs: result.evidenceRefs,
               suggestions: result.suggestions.map(({ title, description }) => ({
                 title,
                 description,

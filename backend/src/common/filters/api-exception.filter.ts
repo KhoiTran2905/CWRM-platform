@@ -8,6 +8,7 @@ import {
 import type { Response } from 'express';
 import { ApiException } from '../errors/api.exception.js';
 import type { ErrorCode } from '../errors/error-codes.js';
+import { failureReason } from '../errors/failure-reason.js';
 
 interface ErrorEnvelope {
   error: {
@@ -38,17 +39,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       if (status >= 500) {
-        this.logger.error(
-          `Lỗi HTTP ${status} khi xử lý yêu cầu API.`,
-          exception.stack,
-        );
+        this.logError(`Lỗi HTTP ${status} khi xử lý yêu cầu API`, exception);
       }
       response.status(status).json(mapHttpException(exception, status));
       return;
     }
 
-    const stack = exception instanceof Error ? exception.stack : undefined;
-    this.logger.error('Lỗi không dự kiến khi xử lý yêu cầu API.', stack);
+    this.logError('Lỗi không dự kiến khi xử lý yêu cầu API', exception);
     response.status(500).json({
       error: {
         code: 'INTERNAL_ERROR',
@@ -56,6 +53,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
         details: {},
       },
     } satisfies ErrorEnvelope);
+  }
+
+  /** Message và stack gốc có thể chứa URL, user hay mật khẩu, nên log chỉ giữ loại lỗi và nguyên nhân đã biết. */
+  private logError(summary: string, exception: unknown): void {
+    const type =
+      exception instanceof Error ? exception.constructor.name : 'không rõ loại';
+    this.logger.error(
+      `${summary}: ${type}, ${failureReason(exception, { includeDriverCodes: false })}.`,
+    );
   }
 }
 

@@ -1,0 +1,103 @@
+{
+  "backend": "276576a0db6dbc2a8ed86eea738f6223fe7224be",
+  "frontendBase": "398941a0f6db5e5bb71a5f9185f83e65a7a52847 + uncommitted",
+  "results": [
+    {
+      "name": "UI request preserves active R",
+      "pass": true
+    },
+    {
+      "name": "UI cancel in same session uses Withdrawal.version",
+      "pass": true
+    },
+    {
+      "name": "Stale request version rejected",
+      "pass": true
+    },
+    {
+      "name": "Member reload exposes API gap without using Manager list",
+      "pass": true
+    },
+    {
+      "name": "Reject blank reason blocked by browser",
+      "pass": true
+    },
+    {
+      "name": "UI Manager rejection retains both R",
+      "pass": true
+    },
+    {
+      "name": "UI approval ends only selected R",
+      "pass": true
+    },
+    {
+      "name": "Last R approval hidden",
+      "pass": true
+    },
+    {
+      "name": "API refuses last R withdrawal and preserves pending",
+      "pass": true
+    },
+    {
+      "name": "Replacement pending does not occupy extra slot/end old R",
+      "pass": true
+    },
+    {
+      "name": "Replacement decline preserves old R",
+      "pass": true
+    },
+    {
+      "name": "Replacement UI accept atomically swaps R",
+      "pass": true
+    },
+    {
+      "name": "Replacement auto-resolves pending withdrawal",
+      "pass": true
+    },
+    {
+      "name": "Member cannot read Manager request endpoint",
+      "pass": true
+    },
+    {
+      "name": "Cross-origin mutation rejected",
+      "pass": true
+    },
+    {
+      "name": "Proxy rejects blank reason",
+      "pass": true
+    },
+    {
+      "name": "Lower requiredPeople closes FILLED and rejects queue",
+      "pass": true
+    },
+    {
+      "name": "Raise requiredPeople does not reopen",
+      "pass": true
+    },
+    {
+      "name": "UI backend state filter shows temporary full fixture",
+      "pass": true
+    },
+    {
+      "name": "Backend filters actual TEMPORARILY_FULL before pagination",
+      "pass": true
+    },
+    {
+      "name": "Mobile layout and product copy",
+      "pass": true,
+      "details": {
+        "overflow": 0
+      }
+    },
+    {
+      "name": "Backend health",
+      "pass": true
+    }
+  ],
+  "tasks": [
+    "e3fbd087-5f30-4386-9e0d-cb860d95c9e7",
+    "c1bbe9ad-f35f-474e-bd86-de921b9faf49",
+    "48b3fc71-fe42-4f2a-8784-c9bc2797a71b",
+    "a9091ee4-62c2-4d18-bb2a-d1da03f67dc6"
+  ]
+}

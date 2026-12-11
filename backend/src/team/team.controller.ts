@@ -197,11 +197,12 @@ export class TeamController {
   @ApiOperation({ operationId: 'removeTeamMember' })
   @ApiNoContentResponse()
   async removeMember(
+    @CurrentWorkspace() access: WorkspaceAccess,
     @Param('teamId') teamId: string,
     @CurrentUser() account: AuthenticatedAccount,
     @Param('userId', new UuidParamPipe('userId')) userId: string,
   ): Promise<void> {
-    await this.teams.removeMember(teamId, account.id, userId);
+    await this.teams.removeMember(access, teamId, account.id, userId);
   }
 
   @Patch('members/:userId')

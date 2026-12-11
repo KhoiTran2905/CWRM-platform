@@ -25,7 +25,7 @@ import { configureApp } from '../src/app.setup.js';
 import { Clock } from '../src/common/clock.js';
 import { validateEnv } from '../src/config/env.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { clearPublicTables, createIntegrationApp } from './int-test-helpers.js';
+import { clearPublicTables } from './int-test-helpers.js';
 import {
   addToTeam,
   api,
@@ -43,6 +43,7 @@ const progressVisibility = 'task:progress';
 const managerVisibility = 'workload:manager-scope';
 const authorizedEvidence = {
   id: 'visible-progress',
+  provenance: 'SNAPSHOT_EVIDENCE',
   source: 'task',
   field: 'progress',
   value: 30,
@@ -232,18 +233,36 @@ describe('WP-040A · AI HTTP API and PostgreSQL persistence', () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it('production denies Member without Assignment and refuses POST without Risk Context', async () => {
-    const productionApp = await createIntegrationApp();
+  it('denies Member without Assignment and fails closed when Risk Context returns null', async () => {
+    const fixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AI_CONTEXT)
+      .useValue({
+        readCurrent: async () => null,
+        readVisibleKeys: async () => [],
+      } satisfies AiContextPort)
+      .compile();
+    const productionApp =
+      fixture.createNestApplication<INestApplication<App>>();
+    configureApp(productionApp, validateEnv(process.env));
+    await productionApp.init();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     try {
       await api(productionApp, member).get(url()).expect(403);
+      await api(productionApp, member)
+        .post(`${url()}/messages`)
+        .send({ content: 'Question', clientMessageId: randomUUID() })
+        .expect(403);
       await api(productionApp, manager).get(url()).expect(200);
       const denied = await api(productionApp, manager)
         .post(`${url()}/messages`)
         .send({ content: 'Question', clientMessageId: randomUUID() })
         .expect(422);
       expect(denied.body.error.code).toBe('AI_CONTEXT_UNAVAILABLE');
+      expect(fetchSpy).not.toHaveBeenCalled();
       expect(await prisma.aiThread.count()).toBe(0);
+      expect(await prisma.aiMessage.count()).toBe(0);
     } finally {
+      fetchSpy.mockRestore();
       await productionApp.close();
     }
   });

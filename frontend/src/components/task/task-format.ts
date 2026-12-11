@@ -115,5 +115,54 @@ export function labelFor(
   id: string,
   options: Array<{ id: string; name: string }>,
 ): string {
-  return options.find((item) => item.id === id)?.name ?? shortId(id);
+  const target = id.trim().toLowerCase();
+  return options.find((item) => item.id.trim().toLowerCase() === target)?.name ?? shortId(id);
+}
+
+export interface CatalogLabelResolution {
+  names: string[];
+  missingCount: number;
+  incomplete: boolean;
+}
+
+/**
+ * Ghép ID role/skill sang tên danh mục thật; không trả về ID rút gọn như tên.
+ * Khi danh mục lỗi/bị cắt hoặc thiếu bản ghi, đánh dấu incomplete để UI báo rõ và cho thử lại.
+ */
+export function resolveCatalogLabels(
+  ids: string[] | undefined,
+  options: Array<{ id: string; name: string }>,
+  state: { failed?: boolean; truncated?: boolean },
+): CatalogLabelResolution {
+  if (!ids || ids.length === 0) {
+    return { names: [], missingCount: 0, incomplete: false };
+  }
+  if (state.failed) {
+    return { names: [], missingCount: ids.length, incomplete: true };
+  }
+
+  const byId = new Map<string, string>();
+  for (const item of options) {
+    const name = item.name.trim();
+    if (name) {
+      byId.set(item.id.trim().toLowerCase(), name);
+    }
+  }
+
+  const names: string[] = [];
+  let missingCount = 0;
+  for (const id of ids) {
+    const matched = byId.get(id.trim().toLowerCase());
+    if (matched) {
+      names.push(matched);
+    } else {
+      missingCount += 1;
+    }
+  }
+
+  return {
+    names,
+    missingCount,
+    incomplete: Boolean(state.truncated) || missingCount > 0,
+  };
 }

@@ -100,11 +100,16 @@ function safeValue(field: string, value: unknown): boolean {
   return typeof value === 'string' && (enums.get(field)?.has(value) ?? false);
 }
 
-function projectFact(item: AiEvidence): AiEvidence | null {
+function projectFact(
+  item: AiEvidence,
+  snapshotId: string | null,
+): AiEvidence | null {
   if (
     !item ||
     typeof item.id !== 'string' ||
     !opaqueId.test(item.id) ||
+    (item.provenance !== 'TASK_FACT' &&
+      (item.provenance !== 'SNAPSHOT_EVIDENCE' || snapshotId === null)) ||
     !sources.has(item.source) ||
     !safeValue(item.field, item.value) ||
     !isVisibilityKey(item.visibilityKey)
@@ -113,6 +118,7 @@ function projectFact(item: AiEvidence): AiEvidence | null {
   }
   return {
     id: item.id,
+    provenance: item.provenance,
     source: item.source,
     field: item.field,
     value: item.value,
@@ -144,7 +150,7 @@ export function projectContext(context: AiContext): AiContext | null {
   const evidence: AiEvidence[] = [];
   const ids = new Set<string>();
   for (const row of context.evidence) {
-    const fact = projectFact(row);
+    const fact = projectFact(row, context.snapshotId);
     if (!fact) continue;
     if (ids.has(fact.id)) return null;
     ids.add(fact.id);
@@ -152,7 +158,7 @@ export function projectContext(context: AiContext): AiContext | null {
   }
   return {
     snapshotId: context.snapshotId,
-    riskLevel: context.riskLevel,
+    riskLevel: context.snapshotId === null ? null : context.riskLevel,
     visibilityKey: context.visibilityKey,
     evidence: evidence.sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id))),
   };

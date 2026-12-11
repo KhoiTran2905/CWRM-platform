@@ -1,11 +1,17 @@
-import type { AiCallerScope, AiContext } from './ai-context.port.js';
+import type {
+  AiCallerScope,
+  AiContext,
+  AiEvidence,
+} from './ai-context.port.js';
 import { projectContext } from './ai-evidence.js';
 import type { RiskChatProvider } from './ai-provider.port.js';
 import { AI_PROMPT_MAX_BYTES, AI_PROVIDER_TIMEOUT_MS } from './ai.constants.js';
 import {
   buildProviderInput,
   callProvider,
+  checkProviderResult,
   contextFingerprint,
+  failedResponse,
 } from './ai-turn.js';
 import type { AiMessage } from '../generated/prisma/client.js';
 
@@ -23,6 +29,30 @@ const context: AiContext = {
   visibilityKey: 'risk-metadata',
   evidence: [],
 };
+const taskFact = {
+  id: 'task-progress',
+  provenance: 'TASK_FACT',
+  source: 'task',
+  field: 'progress',
+  value: 30,
+  visibilityKey: 'task',
+} satisfies AiEvidence;
+const snapshotEvidence = {
+  ...taskFact,
+  id: 'ev-1',
+  provenance: 'SNAPSHOT_EVIDENCE',
+  value: 35,
+  visibilityKey: 'snapshot-scope',
+} satisfies AiEvidence;
+const validResult = {
+  ok: true,
+  content: 'Valid claims about progress',
+  evidenceIds: [taskFact.id],
+  suggestions: [],
+  provider: 'fixture',
+  model: 'fixture',
+  latencyMs: 1,
+} as const;
 function message(content: string, extra: Partial<AiMessage> = {}): AiMessage {
   return {
     id: 'message',
@@ -127,6 +157,7 @@ describe('WP-040A provider boundary', () => {
   it('fingerprints projected evidence independently of order and excludes additional runtime fields', () => {
     const a = {
       id: 'a',
+      provenance: 'TASK_FACT',
       source: 'task',
       field: 'progress',
       value: 30,
@@ -135,6 +166,7 @@ describe('WP-040A provider boundary', () => {
     } as const;
     const b = {
       id: 'b',
+      provenance: 'SNAPSHOT_EVIDENCE',
       source: 'task',
       field: 'remainingHours',
       value: 3,
@@ -149,6 +181,13 @@ describe('WP-040A provider boundary', () => {
     expect(contextFingerprint(scope, first)).not.toBe(
       contextFingerprint(scope, context),
     );
+    const differentProvenance = projectContext({
+      ...context,
+      evidence: [{ ...a, provenance: 'SNAPSHOT_EVIDENCE' }, b],
+    })!;
+    expect(contextFingerprint(scope, differentProvenance)).not.toBe(
+      contextFingerprint(scope, first),
+    );
   });
 
   it('projects only the agreed provider evidence fields and normalizes null grouping', () => {
@@ -159,6 +198,7 @@ describe('WP-040A provider boundary', () => {
         evidence: [
           {
             id: 'ev-1',
+            provenance: 'SNAPSHOT_EVIDENCE',
             field: 'progress',
             value: 30,
             source: 'task',
@@ -168,6 +208,7 @@ describe('WP-040A provider boundary', () => {
           },
           {
             id: 'ev-2',
+            provenance: 'SNAPSHOT_EVIDENCE',
             field: 'availableHours',
             value: 40,
             source: 'evaluation',
@@ -183,6 +224,116 @@ describe('WP-040A provider boundary', () => {
       { id: 'ev-1', field: 'progress', value: 30 },
       { id: 'ev-2', field: 'availableHours', value: 40, groupId: 'group-1' },
     ]);
+  });
+
+  it.each([undefined, 'UNKNOWN'])(
+    'excludes evidence with runtime provenance %s',
+    (provenance) => {
+      const malformed = {
+        ...snapshotEvidence,
+        provenance,
+      } as unknown as AiEvidence;
+      const projected = projectContext({
+        ...context,
+        evidence: [taskFact, malformed],
+      })!;
+      expect(projected.evidence).toMatchObject([taskFact]);
+      expect(
+        checkProviderResult(
+          { ...validResult, evidenceIds: [taskFact.id, malformed.id] },
+          projected,
+        ),
+      ).toMatchObject({ ok: false, errorCode: 'AI_OUTPUT_INVALID' });
+    },
+  );
+
+  it('accepts task facts without a snapshot and excludes inconsistent snapshot evidence', () => {
+    const projected = projectContext({
+      ...context,
+      snapshotId: null,
+      evidence: [taskFact, snapshotEvidence],
+    })!;
+    expect(projected).toMatchObject({
+      snapshotId: null,
+      riskLevel: null,
+      evidence: [taskFact],
+    });
+    expect(checkProviderResult(validResult, projected)).toMatchObject({
+      ok: true,
+      evidenceIds: [taskFact.id],
+      evidenceRefs: [],
+    });
+    expect(
+      checkProviderResult(
+        { ...validResult, evidenceIds: [snapshotEvidence.id] },
+        projected,
+      ),
+    ).toMatchObject({ ok: false, errorCode: 'AI_OUTPUT_INVALID' });
+  });
+
+  it('validates the whole selection and cites only snapshot provenance, regardless of source', () => {
+    const authorized = projectContext({
+      ...context,
+      evidence: [taskFact, snapshotEvidence],
+    })!;
+    expect(
+      checkProviderResult(
+        {
+          ...validResult,
+          evidenceIds: [taskFact.id, snapshotEvidence.id],
+        },
+        authorized,
+      ),
+    ).toMatchObject({
+      ok: true,
+      content: validResult.content,
+      evidenceIds: [taskFact.id, snapshotEvidence.id],
+      evidenceRefs: [
+        { snapshotId: context.snapshotId, evidenceId: snapshotEvidence.id },
+      ],
+    });
+    expect(
+      checkProviderResult(
+        {
+          ...validResult,
+          evidenceIds: [taskFact.id, 'excluded-id'],
+        },
+        authorized,
+      ),
+    ).toMatchObject({ ok: false, errorCode: 'AI_OUTPUT_INVALID' });
+    expect(
+      checkProviderResult(
+        { ...validResult, evidenceIds: [taskFact.id, taskFact.id] },
+        authorized,
+      ),
+    ).toMatchObject({ ok: true, evidenceIds: [taskFact.id], evidenceRefs: [] });
+    expect(
+      projectContext({
+        ...context,
+        evidence: [taskFact, { ...snapshotEvidence, id: taskFact.id }],
+      }),
+    ).toBeNull();
+  });
+
+  it('filters provenance before applying the failure fallback item limit', () => {
+    const evidence = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...taskFact,
+        id: `direct-${i}`,
+      })),
+      snapshotEvidence,
+    ];
+    const failure = message('', {
+      role: 'ASSISTANT',
+      status: 'FAILED',
+      errorCode: 'AI_PROVIDER_ERROR',
+      retryable: true,
+    });
+    expect(failedResponse(failure, { ...context, evidence }).details).toEqual({
+      retryable: true,
+      messageId: failure.id,
+      fallbackExplanation: 'Dữ kiện hiện hành: progress = 35.',
+    });
   });
 
   it('times out a hung provider and still handles its later rejection', async () => {
