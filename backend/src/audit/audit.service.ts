@@ -1,5 +1,7 @@
 import { Global, Injectable, Module } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
+import { TaskHistoryController } from './task-history.controller.js';
+import { TaskHistoryService } from './task-history.service.js';
 
 export type AuditObjectType =
   | 'WORKSPACE_MEMBERSHIP'
@@ -66,5 +68,9 @@ function toJson(
 }
 
 @Global()
-@Module({ providers: [AuditService], exports: [AuditService] })
+@Module({
+  controllers: [TaskHistoryController],
+  providers: [AuditService, TaskHistoryService],
+  exports: [AuditService],
+})
 export class AuditModule {}

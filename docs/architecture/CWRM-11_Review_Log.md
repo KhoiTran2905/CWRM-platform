@@ -673,3 +673,27 @@ PM duyệt 5 quy ước WP-036, chốt Unblock bắt buộc reason, yêu cầu g
 | C52-RV03: Work Update ghi audit cùng transaction, giữ Task.version lúc ghi; bị từ chối thì không ghi | `createWorkUpdate` |
 
 Kiểm tra: parse YAML đủ 82/82 tham chiếu `#<id>`; `redocly lint` hợp lệ, 3 cảnh báo như baseline.
+
+### Bổ sung WP-037 trong PR #31 (CWRM-53 #10575, #10601, 10/12/2026)
+
+PM chốt C53-D01–D11 (#10575) và yêu cầu C53-RV01–RV05 trước khi merge (#10601). Không thêm path, mã lỗi hay `x-permission`.
+
+| Quyết định | Chỗ sửa |
+|---|---|
+| C53-D01: allowlist workload R09 của R khác dành cho Member | `getCurrentTaskRisk` |
+| C53-D02: MANUAL trên task DONE trả 422 RISK_INPUT_INVALID, field `status` | `evaluateTaskRisk` |
+| C53-D03: EVENT là vòng kiểm fingerprint 2 giây, không dùng event bus | Architecture §5 |
+| C53-D04: `alerts.task_id` nullable, thêm `alerts.milestone_id` UUID FK nullable | ERD logical, sơ đồ Mermaid, từ điển dữ liệu |
+| C53-D05: `alert_recipients.recipient_labels` là `VARCHAR(8)[]` với A/R/MANAGER | ERD sơ đồ, từ điển dữ liệu |
+| C53-D07 (RV02): sau lần đánh giá lỗi, snapshot cũ không hiện hành cho tới lần đánh giá thành công | Architecture §4 |
+| C53-D08 (RV03): `Task.risk`, bộ lọc `riskLevel`, hai dashboard chạy trên dữ liệu thật | `listTasks`, `Task.risk`, `getManagerDashboard`, `getMyWorkDashboard` |
+| RV04: mức alert tăng thì `readAt` của người nhận trở lại null | `markAlertRead`, Architecture §5, từ điển dữ liệu |
+| RV05: mark-read kiểm quyền và ghi trong cùng transaction | `markAlertRead` |
+
+Ba điểm do Khôi chọn khi hiện thực RV03, cần PM xác nhận:
+
+1. `Dashboard` thêm trường `riskNotCurrentTaskCount`, để số đếm từ snapshot cũ không bị hiểu là kết quả hiện tại.
+2. Bộ lọc `riskLevel` và `countsByRiskLevel` tính theo snapshot mới nhất, kể cả khi `isCurrent=false`. Nếu chỉ tính snapshot hiện hành, task vừa sửa sẽ biến mất khỏi danh sách trong khoảng 2 giây, và khi engine lỗi thì danh sách HIGH thành rỗng.
+3. Task DONE có `risk` là null vì không còn được đánh giá; snapshot cũ vẫn xem được ở lịch sử.
+
+Chưa làm: `GET /risk-rules` (không nằm trong RV03).

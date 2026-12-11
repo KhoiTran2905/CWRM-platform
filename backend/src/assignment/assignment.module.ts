@@ -10,6 +10,6 @@ import { WithdrawalService } from './withdrawal.service.js';
 @Module({
   controllers: [AssignmentController, OpenWorkController, WithdrawalController],
   providers: [AssignmentService, OpenWorkService, WithdrawalService],
-  exports: [AssignmentService],
+  exports: [AssignmentService, OpenWorkService],
 })
 export class AssignmentModule {}

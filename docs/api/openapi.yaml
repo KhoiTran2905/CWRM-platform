@@ -811,7 +811,8 @@ paths:
       description: |
         Quyền WORKSPACE_MEMBER; MANAGER xem mọi team trong workspace, MEMBER chỉ thấy task của team mình thuộc. Lọc theo teamId, status, priority, riskLevel, assignmentMode, openWorkState, accountableUserId, responsibleUserId, deadlineBefore và deadlineAfter. Danh sách Open Work lọc assignmentMode=OPEN_WORK cùng openWorkState=OPEN hoặc TEMPORARILY_FULL; hàng chờ review của A dùng status=REVIEW cùng accountableUserId.
         Quy tắc P-02 của 0.3.4-draft (EST-03; PM duyệt thiết kế ở CWRM-33 #10203, nghiệm thu contract ở #10245), áp dụng khi module nguồn chưa triển khai: riskLevel cần risk snapshot, responsibleUserId cần assignment ACCEPTED còn hiệu lực, openWorkState cần trạng thái Open Work. Khi query có bất kỳ bộ lọc nào trong số này mà module nguồn chưa có, trả 422 FILTER_NOT_AVAILABLE, kể cả khi đi cùng bộ lọc đã hỗ trợ; details.unsupportedFilters liệt kê đúng các bộ lọc đó, sắp theo tên. Server không bỏ qua bộ lọc, không trả 200 với items rỗng để che việc chưa hỗ trợ và không gán giá trị mặc định. Kiểm quyền workspace chạy trước: người không có membership ACTIVE vẫn nhận 404. Query chỉ gồm bộ lọc đã hỗ trợ mà không khớp task nào thì trả 200 với items rỗng. Khi module nguồn sẵn sàng, bộ lọc tương ứng chạy trên dữ liệu thật và không còn trả mã này.
-        Quy tắc 0.3.7-draft: responsibleUserId lọc task có assignment ACCEPTED chưa kết thúc của user đó, cùng định nghĩa với responsibleUserIds (C44-RV01, CWRM-44 #10445); openWorkState lọc theo trạng thái Open Work thực tế, cùng định nghĩa với openWork.state, gồm cả TEMPORARILY_FULL (C50-RV01, CWRM-50 #10446). Cả hai chạy sau kiểm quyền, trước sắp xếp và phân trang, giữ ACL Manager/Member. Hai bộ lọc này không còn trả 422 FILTER_NOT_AVAILABLE; hiện chỉ riskLevel còn trả mã này.
+        Quy tắc 0.3.7-draft: responsibleUserId lọc task có assignment ACCEPTED chưa kết thúc của user đó, cùng định nghĩa với responsibleUserIds (C44-RV01, CWRM-44 #10445); openWorkState lọc theo trạng thái Open Work thực tế, cùng định nghĩa với openWork.state, gồm cả TEMPORARILY_FULL (C50-RV01, CWRM-50 #10446). Cả hai chạy sau kiểm quyền, trước sắp xếp và phân trang, giữ ACL Manager/Member. Hai bộ lọc này không còn trả 422 FILTER_NOT_AVAILABLE.
+        Bổ sung WP-037 (C53-RV03, CWRM-53 #10601): riskLevel lọc task có risk.riskLevel bằng giá trị đó, cùng định nghĩa với trường risk của Task, nên gồm cả snapshot chưa hiện hành (risk.isCurrent=false) và không gồm task DONE. Mọi bộ lọc của listTasks nay chạy trên dữ liệu thật; mã 422 FILTER_NOT_AVAILABLE được giữ cho bộ lọc tương lai chưa có module nguồn.
         Quy tắc 0.3.5-draft (CWRM-34 #10233). C34-01: deadlineAfter lấy deadlineAt >= deadlineAfter, deadlineBefore lấy deadlineAt < deadlineBefore; dùng riêng hoặc cùng nhau; so sánh thời điểm sau khi chuẩn hóa múi giờ, không so chuỗi. C34-02: thứ tự mặc định deadlineAt tăng dần, cùng deadline thì id tăng dần; lọc theo quyền và bộ lọc trước, rồi mới sắp và phân trang; không tự ưu tiên risk, priority hay status. C34-07: Member chỉ thấy task của team mình là thành viên ACTIVE; teamId của team ngoài phạm vi hoặc không tồn tại trả 200 với TaskPage rỗng khi các điều kiện khác hợp lệ, không lộ tên team hay tổng số task ngoài quyền; caller không có membership ACTIVE trong workspace nhận 404; bộ lọc chưa hỗ trợ vẫn trả 422 theo P-02, không dùng 200 rỗng để che.
       x-permission: WORKSPACE_MEMBER
       parameters:
@@ -1550,7 +1551,7 @@ paths:
       tags: [Risk]
       summary: Xem risk snapshot hiện hành
       description: |
-        Quyền TASK_ACCESS; isCurrent=false khi dữ liệu task đã đổi sau snapshot hoặc lần đánh giá gần nhất lỗi, khi đó UI không trình bày snapshot như kết quả mới. Với MEMBER, evidence/gap về workload chỉ gồm dữ liệu của chính người gọi; phần của người khác chỉ còn số tổng hợp, không có user ID, task ID, tên hay nội dung nhận diện; Manager của workspace thấy đầy đủ. Không ai nhập hoặc sửa risk bằng tay.
+        Quyền TASK_ACCESS; isCurrent=false khi dữ liệu task đã đổi sau snapshot hoặc lần đánh giá gần nhất lỗi, khi đó UI không trình bày snapshot như kết quả mới. Workload R09 của R khác chỉ trả cho Member các field horizonAt, remainingContinuousHoursToDeadline, workloadRatioPercent, mediumThresholdPercent và highThresholdPercent (C53-D01). Với MEMBER, evidence/gap về workload chỉ gồm dữ liệu của chính người gọi; phần của người khác chỉ còn số tổng hợp, không có user ID, task ID, tên hay nội dung nhận diện; Manager của workspace thấy đầy đủ. Không ai nhập hoặc sửa risk bằng tay.
       x-permission: TASK_ACCESS
       responses:
         '200':
@@ -1597,7 +1598,7 @@ paths:
       operationId: evaluateTaskRisk
       tags: [Risk]
       summary: Manager yêu cầu đánh giá lại
-      description: Quyền WORKSPACE_MANAGER; nguồn trigger MANUAL. Không nhận riskLevel, risk score, evaluatedAt hoặc thời gian đánh giá từ client.
+      description: Quyền WORKSPACE_MANAGER; nguồn trigger MANUAL. Không nhận riskLevel, risk score, evaluatedAt hoặc thời gian đánh giá từ client. Task DONE trả 422 RISK_INPUT_INVALID với field status (C53-D02).
       x-permission: WORKSPACE_MANAGER
       requestBody: {$ref: '#/components/requestBodies/EmptyOptional'}
       responses:
@@ -1618,6 +1619,7 @@ paths:
       description: |
         Quyền WORKSPACE_MANAGER; trả số task theo status/risk/coverage, danh sách R quá tải theo mốc R09, milestone READY chờ xác nhận, withdrawal và capacity chờ duyệt cùng danh sách task. Lọc bằng teamId, status, priority, riskLevel, assignmentMode, openWorkState, deadline và A/R.
         Quy tắc P-03 của 0.3.4-draft (PM duyệt thiết kế ở CWRM-33 #10203, nghiệm thu contract ở #10245) dùng chung nguyên tắc P-02 của listTasks: khi query có riskLevel, responsibleUserId hoặc openWorkState mà module nguồn chưa triển khai, cả request trả 422 FILTER_NOT_AVAILABLE, kể cả khi đi cùng bộ lọc đã hỗ trợ; details.unsupportedFilters liệt kê đúng các bộ lọc đó, sắp theo tên. Server không trả số đếm 0, risk LOW hay danh sách rỗng để che bộ lọc chưa hỗ trợ. Kiểm quyền WORKSPACE_MANAGER và validation query chạy trước: caller không đủ quyền vẫn nhận 401/403, giá trị query sai miền vẫn nhận 400. Bộ lọc đã hỗ trợ chạy trên dữ liệu thật và ngữ nghĩa các chỉ số giữ nguyên. Đây là đặc tả contract; dashboard được triển khai ở WP riêng, không thuộc WP-015A.
+        Bổ sung WP-037 (C53-RV03, CWRM-53 #10601): số đếm theo task dùng cùng bộ lọc với danh sách tasks; riêng milestoneReadyCount chỉ theo teamId và pendingCapacityApprovalCount tính trên cả workspace. countsByRiskLevel, partialCoverageTaskCount và overloadedMembers lấy từ snapshot mới nhất của task chưa DONE; riskNotCurrentTaskCount cho biết bao nhiêu task trong số đó chưa có snapshot hiện hành.
       x-permission: WORKSPACE_MANAGER
       parameters:
         - {$ref: '#/components/parameters/WorkspaceIdQuery'}
@@ -1646,7 +1648,9 @@ paths:
       operationId: getMyWorkDashboard
       tags: [Dashboard]
       summary: My Work
-      description: Quyền WORKSPACE_MEMBER; trả danh sách phân trang, workload của tôi gồm capacity đã khai/duyệt và mốc R09 của caller, cùng task caller chưa xác nhận. `counts` là tổng số bản ghi của mỗi section trong workspace, không phụ thuộc trang hiện tại.
+      description: |
+        Quyền WORKSPACE_MEMBER; trả danh sách phân trang, workload của tôi gồm capacity đã khai/duyệt và mốc R09 của caller, cùng task caller chưa xác nhận. `counts` là tổng số bản ghi của mỗi section trong workspace, không phụ thuộc trang hiện tại.
+        Bổ sung WP-037 (C53-RV03): myTasks là task caller đang là R (assignment ACCEPTED chưa kết thúc), gồm cả task DONE; pendingDirectAssignments là assignment PENDING_ACCEPTANCE chưa kết thúc; tasksAwaitingMyConfirmation là task IN_PROGRESS mà R caller chưa xác nhận; r09Horizons lấy từ snapshot mới nhất, mốc chưa đánh giá được có các giá trị null chứ không thay bằng 0.
       x-permission: WORKSPACE_MEMBER
       parameters:
         - {$ref: '#/components/parameters/WorkspaceIdQuery'}
@@ -1691,7 +1695,8 @@ paths:
       operationId: markAlertRead
       tags: [Dashboard]
       summary: Đánh dấu đã đọc
-      description: Quyền SELF; người gọi phải là người nhận của cảnh báo. Cập nhật readAt của riêng người gọi, không resolve alert.
+      description: |
+        Quyền SELF; người gọi phải là người nhận của cảnh báo. Cập nhật readAt của riêng người gọi, không resolve alert. Quyền và người nhận được kiểm trong cùng transaction với lúc ghi (C53-RV05): không còn quyền với task/milestone trả 404, không còn là người nhận trả 403, và không ghi readAt. readAt trở lại null khi mức risk của alert tăng, ví dụ MEDIUM lên HIGH; đổi snapshot mà không tăng mức thì giữ readAt (C53-RV04).
       x-permission: SELF
       responses:
         '200': {description: Trạng thái đọc của tôi, content: {application/json: {schema: {$ref: '#/components/schemas/AlertRecipient'}}}}
@@ -2446,7 +2451,7 @@ paths:
       operationId: listTaskAuditHistory
       tags: [Audit]
       summary: Xem lịch sử task
-      description: Quyền TASK_ACCESS; audit append-only, chỉ đọc.
+      description: "Quyền TASK_ACCESS; audit append-only, chỉ đọc, mới nhất trước. Gồm thay đổi của task, assignment, request Open Work, yêu cầu rút việc, checklist, blocker, Work Update và dependency mà task là successor. Manager thấy đầy đủ. Member không thấy request Open Work và yêu cầu rút việc của người khác (total cũng đã loại); reason trên assignment của người khác trả null, trừ lý do từ chối lời mời; before/after chỉ gồm trường Member đã đọc được qua API khác. (quy ước CWRM-34 #10653)"
       x-permission: TASK_ACCESS
       responses:
         '200': {description: Lịch sử phân trang, content: {application/json: {schema: {$ref: '#/components/schemas/AuditPage'}}}}
@@ -2866,7 +2871,7 @@ components:
             - {$ref: '#/components/schemas/TaskRiskSummary'}
           type: object
           nullable: true
-          description: null khi chưa có risk snapshot hợp lệ.
+          description: Tóm tắt snapshot mới nhất (C53-RV03). null khi task chưa có risk snapshot hoặc đã DONE. isCurrent=false khi dữ liệu đã đổi sau snapshot hoặc lần đánh giá gần nhất lỗi; khi đó UI không trình bày như kết quả mới. Response của thao tác ghi thường có isCurrent=false cho tới lần đánh giá kế tiếp.
         availableActions:
           type: array
           description: |
@@ -3595,10 +3600,11 @@ components:
         createdAt: {type: string, format: date-time}
     Dashboard:
       type: object
-      required: [countsByStatus, countsByRiskLevel, partialCoverageTaskCount, overloadedMembers, milestoneReadyCount, pendingWithdrawalRequestCount, pendingCapacityApprovalCount, pendingOpenWorkRequestCount, awaitingReviewCount, tasks, page, pageSize, total]
+      required: [countsByStatus, countsByRiskLevel, riskNotCurrentTaskCount, partialCoverageTaskCount, overloadedMembers, milestoneReadyCount, pendingWithdrawalRequestCount, pendingCapacityApprovalCount, pendingOpenWorkRequestCount, awaitingReviewCount, tasks, page, pageSize, total]
       properties:
         countsByStatus: {type: object, additionalProperties: {type: integer, minimum: 0}}
         countsByRiskLevel: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        riskNotCurrentTaskCount: {type: integer, minimum: 0, description: 'Số task chưa DONE khớp bộ lọc mà không có risk snapshot hiện hành: chưa đánh giá lần nào, dữ liệu vừa đổi hoặc lần đánh giá gần nhất lỗi. Lớn hơn 0 thì số đếm risk là kết quả gần nhất đã biết, không phải hiện tại.'}
         partialCoverageTaskCount: {type: integer, minimum: 0}
         overloadedMembers:
           type: array

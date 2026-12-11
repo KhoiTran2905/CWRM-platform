@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ApiException } from '../common/errors/api.exception.js';
-import { failureReason, HealthController } from './health.controller.js';
+import { failureReason } from '../common/errors/failure-reason.js';
+import { HealthController } from './health.controller.js';
 
 describe('HealthController', () => {
   it('trả trạng thái thành công khi truy vấn cơ sở dữ liệu được', async () => {

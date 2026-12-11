@@ -117,6 +117,7 @@ export function ExecutionPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [accessLost, setAccessLost] = useState(false);
 
   const [progressValue, setProgressValue] = useState("");
   const [progressNote, setProgressNote] = useState("");
@@ -165,8 +166,25 @@ export function ExecutionPanel({
 
   const load = useCallback(async () => {
     const key = ++seq.current;
-    const data = await fetchAll();
+    let data;
+    try {
+      data = await fetchAll();
+    } catch (cause) {
+      if (key === seq.current && [401, 403, 404].includes(messageOf(cause).status)) {
+        seq.current += 1;
+        setAccessLost(true);
+        setProgressUpdates([]);
+        setBlockers([]);
+        setComments([]);
+        setWorkUpdates([]);
+        setDependencies([]);
+        setAssignments([]);
+        setEffortDrafts({});
+      }
+      throw cause;
+    }
     if (key !== seq.current) return;
+    setAccessLost(false);
     setTaskData(data.task);
     setProgressUpdates(data.progressUpdates);
     setBlockers(data.blockers);
@@ -194,6 +212,7 @@ export function ExecutionPanel({
 
   function clearAccessData() {
     seq.current += 1;
+    setAccessLost(true);
     setProgressUpdates([]);
     setBlockers([]);
     setComments([]);
@@ -378,6 +397,14 @@ export function ExecutionPanel({
     );
     setBlockerCause("");
     setBlockerImpact("");
+  }
+
+  if (accessLost) {
+    return <section className="panel execution-panel" aria-labelledby="execution-heading">
+      <h2 id="execution-heading">Tiến độ, trở ngại và trao đổi</h2>
+      <p className="task-alert task-alert-error" role="alert">Không thể truy cập dữ liệu thực thi. Quyền truy cập có thể đã thay đổi.</p>
+      <button className="button button-secondary" disabled={busy} onClick={() => { setError(null); load().catch(cause => setError(messageOf(cause).text)); }}>Tải lại quyền truy cập</button>
+    </section>;
   }
 
   return (

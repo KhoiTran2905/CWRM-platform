@@ -22,6 +22,7 @@ import {
   recordQualifyingActivity,
   TASK_SELECT,
 } from '../task/task.service.js';
+import { TaskRiskReader } from '../task/task-risk.reader.js';
 import type { WorkspaceAccess } from '../workspace/workspace.decorators.js';
 import type {
   BlockerCreateRequest,
@@ -53,6 +54,7 @@ export class ProgressService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly clock: Clock,
+    private readonly risk: TaskRiskReader,
   ) {}
 
   async listProgressUpdates(taskId: string, query: PageQuery) {
@@ -729,7 +731,7 @@ export class ProgressService {
       where: { id: taskId },
       select: TASK_SELECT,
     });
-    return presentTask(tx, row, access.role, actorUserId);
+    return presentTask(tx, row, access.role, actorUserId, this.risk);
   }
 
   private async assignment(tx: Db, assignmentId: string) {

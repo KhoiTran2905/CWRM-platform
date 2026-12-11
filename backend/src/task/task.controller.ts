@@ -47,11 +47,7 @@ export class TaskController {
 
   @Get()
   @RequirePermission('WORKSPACE_MEMBER', 'workspaceQuery')
-  @ApiOperation({
-    operationId: 'listTasks',
-    summary:
-      'riskLevel chưa hỗ trợ: trả 422 FILTER_NOT_AVAILABLE (P-02).',
-  })
+  @ApiOperation({ operationId: 'listTasks' })
   @ApiOkResponse({ description: 'TaskPage theo contract' })
   list(
     @CurrentWorkspace() access: WorkspaceAccess,

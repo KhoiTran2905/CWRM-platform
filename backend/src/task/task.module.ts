@@ -15,5 +15,6 @@ import { TaskService } from './task.service.js';
     MilestoneService,
     DependencyService,
   ],
+  exports: [TaskService],
 })
 export class TaskModule {}

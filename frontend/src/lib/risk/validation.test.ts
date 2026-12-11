@@ -44,8 +44,10 @@ test("FAILED assistant needs an errorCode and cannot masquerade as a successful 
  assert.throws(() => threadView({ thread: { ...info, messageCount: 1 }, messages: [{ ...assistant, status: "FAILED" }] }));
  assert.throws(() => chatTurn({ thread: { ...info, messageCount: 2 }, userMessage: user, assistantMessage: { ...assistant, status: "FAILED", errorCode: "AI_TIMEOUT" } }));
 });
-test("403/409 never expose backend fallback or raw error details", () => {
+test("403/409 never expose backend fallback or raw error details; 404 uses neutral unavailable text", () => {
  for (const status of [401,403,404,409]) { const f = chatFailure(new TaskApiError(status, "AI_CONTEXT_CHANGED", "secret", { fallbackExplanation: "secret", messageId: id })); assert.equal(JSON.stringify(f).includes("secret"), false); assert.equal(status === 409 ? f.stale : f.denied, true); assert.equal(f.savedFailure, false); }
+ assert.equal(chatFailure(new TaskApiError(403, "FORBIDDEN", "forbidden")).text, "Bạn không còn quyền truy cập hội thoại này.");
+ assert.equal(chatFailure(new TaskApiError(404, "NOT_FOUND", "not found")).text, "Hội thoại trợ lý AI hiện chưa khả dụng hoặc không tìm thấy công việc.");
 });
 test("Only a confirmed provider failure is a saved FAILED turn; network uncertainty preserves replay", () => {
  assert.equal(chatFailure(new TaskApiError(503, "AI_TIMEOUT", "error", { retryable: true, messageId: id })).savedFailure, true);

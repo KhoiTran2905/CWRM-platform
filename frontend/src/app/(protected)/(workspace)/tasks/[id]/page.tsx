@@ -39,8 +39,8 @@ import {
   deadlineTypeLabel,
   formatDateTimeVn,
   formatHours,
-  labelFor,
   priorityLabel,
+  resolveCatalogLabels,
 } from "@/components/task/task-format";
 import type { Task, TaskStatus } from "@/components/task/types";
 import { ArrowLeft, Pencil } from "lucide-react";
@@ -640,47 +640,92 @@ export default async function TaskDetailPage({
             <details className="panel task-secondary-details">
               <summary>Vai trò và kỹ năng yêu cầu</summary>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
-                    Vai trò chuyên môn
-                  </span>
-                  {task.requiredRoleIds && task.requiredRoleIds.length > 0 ? (
-                    <div className="task-pill-list">
-                      {task.requiredRoleIds.map((roleId) => (
-                        <span className="task-pill" key={roleId}>
-                          {labelFor(roleId, options.roles)}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="helper-note" style={{ margin: 0 }}>
-                      Không bắt buộc vai trò cụ thể.
-                    </p>
-                  )}
-                </div>
+              {(() => {
+                const roleLabels = resolveCatalogLabels(task.requiredRoleIds, options.roles, {
+                  failed: options.rolesFailed,
+                  truncated: options.rolesTruncated,
+                });
+                const skillLabels = resolveCatalogLabels(task.requiredSkillIds, options.skills, {
+                  failed: options.skillsFailed,
+                  truncated: options.skillsTruncated,
+                });
 
-                <div className="divider" />
-
-                <div>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
-                    Kỹ năng yêu cầu
-                  </span>
-                  {task.requiredSkillIds && task.requiredSkillIds.length > 0 ? (
-                    <div className="task-pill-list">
-                      {task.requiredSkillIds.map((skillId) => (
-                        <span className="task-pill" key={skillId}>
-                          {labelFor(skillId, options.skills)}
-                        </span>
-                      ))}
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
+                        Vai trò chuyên môn
+                      </span>
+                      {!task.requiredRoleIds || task.requiredRoleIds.length === 0 ? (
+                        <p className="helper-note" style={{ margin: 0 }}>
+                          Không bắt buộc vai trò cụ thể.
+                        </p>
+                      ) : (
+                        <>
+                          {roleLabels.names.length > 0 && (
+                            <div className="task-pill-list">
+                              {roleLabels.names.map((name, idx) => (
+                                <span className="task-pill" key={`${name}-${idx}`}>
+                                  {name}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {(options.rolesFailed || roleLabels.incomplete) && (
+                            <div className="task-alert task-alert-warning" role="alert" style={{ marginTop: 8 }}>
+                              <span>
+                                {options.rolesFailed
+                                  ? `Chưa tải được danh mục vai trò (${roleLabels.missingCount} vai trò chưa hiển thị được tên).`
+                                  : `Còn ${roleLabels.missingCount} vai trò chưa có tên trong danh mục đã tải.`}
+                              </span>
+                              <Link className="button button-secondary" href={`/tasks/${task.id}`} style={{ marginLeft: 8 }}>
+                                Thử lại
+                              </Link>
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
-                  ) : (
-                    <p className="helper-note" style={{ margin: 0 }}>
-                      Không bắt buộc kỹ năng cụ thể.
-                    </p>
-                  )}
-                </div>
-              </div>
+
+                    <div className="divider" />
+
+                    <div>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--heading)", display: "block", marginBottom: 6 }}>
+                        Kỹ năng yêu cầu
+                      </span>
+                      {!task.requiredSkillIds || task.requiredSkillIds.length === 0 ? (
+                        <p className="helper-note" style={{ margin: 0 }}>
+                          Không bắt buộc kỹ năng cụ thể.
+                        </p>
+                      ) : (
+                        <>
+                          {skillLabels.names.length > 0 && (
+                            <div className="task-pill-list">
+                              {skillLabels.names.map((name, idx) => (
+                                <span className="task-pill" key={`${name}-${idx}`}>
+                                  {name}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {(options.skillsFailed || skillLabels.incomplete) && (
+                            <div className="task-alert task-alert-warning" role="alert" style={{ marginTop: 8 }}>
+                              <span>
+                                {options.skillsFailed
+                                  ? `Chưa tải được danh mục kỹ năng (${skillLabels.missingCount} kỹ năng chưa hiển thị được tên).`
+                                  : `Còn ${skillLabels.missingCount} kỹ năng chưa có tên trong danh mục đã tải.`}
+                              </span>
+                              <Link className="button button-secondary" href={`/tasks/${task.id}`} style={{ marginLeft: 8 }}>
+                                Thử lại
+                              </Link>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </details>
           </div>
         </div>
