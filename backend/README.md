@@ -12,6 +12,12 @@ Khung API NestJS 12 dùng PostgreSQL và Prisma 7 cho nền tảng điều phố
 
 Chạy các lệnh theo thứ tự từ thư mục `backend/`.
 
+> **Kiểm tra trước khi chạy:**
+>
+> - Nếu đã có `.env`, bỏ qua lệnh sao chép để không ghi đè cấu hình đang dùng.
+> - Trước `db:deploy` và `db:seed`, xem `DATABASE_URL` và tên cụm Docker (`docker compose ls`) có đúng môi trường định dùng không.
+> - Không chạy `db:seed` trên database dev hoặc UAT đang có dữ liệu làm việc: lệnh này đưa ba task mẫu về trạng thái ban đầu. Để demo, dùng môi trường riêng theo [Runbook WP-046](../docs/delivery/CWRM-70-runbook.md).
+
 PowerShell:
 
 ```powershell
@@ -78,16 +84,9 @@ Seed FINAL-05 tạo năm tài khoản giả dùng chung mật khẩu từ `SEED_
 
 Milestone Campaign Launch thuộc Marketing, gồm Content (Direct) và Poster (Open Work). Task Ads (Direct) thuộc team Ads, không có milestone, và phụ thuộc Finish-to-Start vào Poster.
 
-Mỗi lần chạy lại seed, ba task về `TO_DO`, progress 0 và hạn tính lại từ thời điểm chạy (Poster còn 40 giờ). Assignment, blocker, audit và capacity đã phát sinh vẫn được giữ, nên seed không phải lệnh reset; không chạy trên database đang UAT. Môi trường demo riêng, sao lưu và rollback xem [Runbook WP-046](../docs/delivery/CWRM-70-runbook.md).
+Mỗi lần chạy lại seed, ba task về `TO_DO`, progress 0 và hạn tính lại từ thời điểm chạy (Poster còn 40 giờ). Assignment, blocker, audit và capacity đã phát sinh vẫn được giữ, nên seed không phải lệnh reset.
 
-Muốn xóa sạch database để làm lại từ đầu:
-
-```bash
-docker compose down -v
-npm run db:up
-npm run db:deploy
-npm run db:seed
-```
+Muốn làm lại demo từ đầu, tạo một database demo mới hoặc khôi phục bản sao baseline vào database riêng, theo [mục 3](../docs/delivery/CWRM-70-runbook.md#3-cấu-hình-và-cài-backend) và [mục 7](../docs/delivery/CWRM-70-runbook.md#7-rollback--cơ-chế-đề-xuất-để-kiểm-chứng-độc-lập) của Runbook.
 
 ## Cấu hình môi trường
 
