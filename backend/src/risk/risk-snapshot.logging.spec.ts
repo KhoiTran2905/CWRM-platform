@@ -13,7 +13,7 @@ const secretError = Object.assign(new Error(marker), {
   stack: 'postgresql://synthetic:' + marker + '@localhost/test',
 });
 
-function fixture() {
+function fixture(nodeEnv: AppEnv['nodeEnv'] = 'test') {
   const prisma = {
     workspace: {
       findMany: vi.fn().mockResolvedValue([{ id: workspaceId }]),
@@ -26,7 +26,7 @@ function fixture() {
   const service = new RiskSnapshotService(
     prisma as unknown as PrismaService,
     clock,
-    { nodeEnv: 'test' } as AppEnv,
+    { nodeEnv } as AppEnv,
   );
   const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
   return { prisma, service, warn };
@@ -107,5 +107,26 @@ describe('Risk Snapshot diagnostic logging (C53-RV06)', () => {
       ],
     ]);
     expect(warn.mock.calls.flat().join(' ')).not.toContain(marker);
+  });
+});
+
+describe('Risk Snapshot khởi động (NQ05)', () => {
+  it('đánh giá HOURLY ngay khi khởi động, không chờ hết chu kỳ đầu', async () => {
+    const { service } = fixture('production');
+    const evaluate = vi
+      .spyOn(service, 'evaluateWorkspace')
+      .mockResolvedValue(new Map());
+    service.onApplicationBootstrap();
+    try {
+      await vi.waitFor(() =>
+        expect(evaluate).toHaveBeenCalledWith(
+          workspaceId,
+          'HOURLY',
+          expect.any(Date),
+        ),
+      );
+    } finally {
+      service.onModuleDestroy();
+    }
   });
 });
