@@ -66,7 +66,7 @@ const navigation: NavItem[] = [
   },
   {
     href: "/risk",
-    label: "Kiểm soát rủi ro AI",
+    label: "Kiểm soát rủi ro & AI",
     group: "Manager",
     team: "Ban Điều phối",
     icon: (active) => <ShieldAlert size={18} strokeWidth={active ? 2.2 : 1.8} />,
@@ -179,6 +179,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-frame">
+      <a className="skip-content-link" href="#main-content">Chuyển đến nội dung chính</a>
       {/* Mobile Drawer Backdrop */}
       <div
         className={`sidebar-backdrop ${mobileMenuOpen ? "active" : ""}`}
@@ -186,7 +187,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-hidden="true"
       />
 
-      <aside className={`sidebar ${mobileMenuOpen ? "sidebar-mobile-open" : ""}`}>
+      <aside id="main-sidebar" className={`sidebar ${mobileMenuOpen ? "sidebar-mobile-open" : ""}`}>
         {/* Brand Header */}
         <div className="brand-header-row">
           <Link href="/workspace" className="brand" aria-label="CWRM, về Bàn làm việc dự án" onClick={() => setMobileMenuOpen(false)}>
@@ -289,6 +290,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               className="mobile-hamburger-btn"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Mở menu điều hướng"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="main-sidebar"
             >
               <Menu size={20} />
             </button>
@@ -323,11 +326,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ref={searchInputRef}
                 type="search"
                 className="topbar-search-input"
-                placeholder="Mã công việc (UUID)"
+                placeholder="Mở nhanh theo mã công việc"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Mở công việc theo ID"
-                title="Chỉ hỗ trợ tra cứu bằng UUID công việc. Tìm kiếm theo tiêu đề chưa sẵn sàng."
+                aria-label="Mở công việc theo mã"
+                title="Nhập mã công việc để mở nhanh chi tiết công việc"
               />
               <kbd className="topbar-search-kbd">Ctrl+K</kbd>
             </form>
@@ -341,7 +344,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="page-content">{children}</main>
+        <main id="main-content" tabIndex={-1} className="page-content">{children}</main>
       </div>
     </div>
   );
