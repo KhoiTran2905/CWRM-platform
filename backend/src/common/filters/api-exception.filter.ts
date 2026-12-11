@@ -55,30 +55,14 @@ export class ApiExceptionFilter implements ExceptionFilter {
     } satisfies ErrorEnvelope);
   }
 
-  /** Message và stack gốc có thể chứa URL, user hay mật khẩu, nên log chỉ giữ loại lỗi, nguyên nhân đã biết và vị trí trong mã. */
+  /** Message và stack gốc có thể chứa URL, user hay mật khẩu, nên log chỉ giữ loại lỗi và nguyên nhân đã biết. */
   private logError(summary: string, exception: unknown): void {
     const type =
       exception instanceof Error ? exception.constructor.name : 'không rõ loại';
-    const message = `${summary}: ${type}, ${failureReason(exception, { includeDriverCodes: false })}.`;
-    const frames = exception instanceof Error ? stackFrames(exception) : [];
-    if (frames.length === 0) {
-      this.logger.error(message);
-      return;
-    }
-    this.logger.error(message, [type, ...frames].join('\n'));
-  }
-}
-
-/** Bỏ message rồi chỉ lấy dòng vị trí trong mã, vì message nhiều dòng có thể giả dạng một dòng vị trí. */
-function stackFrames(error: Error): string[] {
-  return (error.stack ?? '')
-    .replace(error.message, '')
-    .split('\n')
-    .filter((line) =>
-      /^ {4}at (?:[^()@:/]+ \()?(?:file:\/\/\/|node:)[^\s()]+:\d+:\d+\)?$/.test(
-        line,
-      ),
+    this.logger.error(
+      `${summary}: ${type}, ${failureReason(exception, { includeDriverCodes: false })}.`,
     );
+  }
 }
 
 function mapHttpException(

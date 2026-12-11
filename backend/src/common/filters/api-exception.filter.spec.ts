@@ -183,18 +183,20 @@ describe('ApiExceptionFilter', () => {
       });
     });
 
-    it('vẫn ghi vị trí trong mã để tìm nguyên nhân', () => {
+    it('không ghi stack kể cả khi các dòng stack đúng định dạng vị trí', () => {
       const logError = vi
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => {});
-      const error = new Error(url);
-      error.stack = `Error: ${url}\n    at async TaskService.create (file:///app/dist/task/task.service.js:10:5)\n    at node:internal/process:1:2`;
+      const error = new Error('x');
+      error.stack = `Error: x\n    at ${secret} (file:///app/${secret}.js:10:5)`;
 
       new ApiExceptionFilter().catch(error, makeHost().host);
 
-      expect(logError.mock.calls[0][1]).toBe(
-        'Error\n    at async TaskService.create (file:///app/dist/task/task.service.js:10:5)\n    at node:internal/process:1:2',
-      );
+      expect(logError.mock.calls).toEqual([
+        [
+          'Lỗi không dự kiến khi xử lý yêu cầu API: Error, nguyên nhân không xác định.',
+        ],
+      ]);
     });
   });
 });
