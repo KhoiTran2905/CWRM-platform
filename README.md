@@ -73,6 +73,7 @@ cd backend
 # 2. Tạo file cấu hình môi trường từ mẫu
 Copy-Item .env.example .env
 # (Trên macOS/Linux: cp .env.example .env)
+# Mở backend/.env và đặt CORS_ORIGIN=http://localhost:3300 (file mẫu đang để cổng 3000)
 
 # 3. Khởi động cơ sở dữ liệu PostgreSQL 17 qua Docker
 docker compose up -d
