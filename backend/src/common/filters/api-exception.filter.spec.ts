@@ -1,6 +1,7 @@
 import {
   ArgumentsHost,
   BadRequestException,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   PayloadTooLargeException,
@@ -122,5 +123,80 @@ describe('ApiExceptionFilter', () => {
     );
     expect(logError).toHaveBeenCalledOnce();
     logError.mockRestore();
+  });
+
+  describe('log lỗi 500 không lộ dữ liệu nhạy cảm (CWRM-54)', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const secret = 'mat-khau-gia';
+    const url = `postgresql://cwrm:${secret}@localhost/cwrm`;
+    const cases: Array<[string, unknown, string]> = [
+      ['message của Error', new TypeError(url), 'TypeError'],
+      [
+        'message nhiều dòng giả dạng một dòng vị trí',
+        new Error(`${url}\n    at file:///${secret}:1:1`),
+        'Error',
+      ],
+      [
+        'stack bị gán lại',
+        Object.assign(new Error('x'), { stack: `${url}\n    at ${url}:1:1` }),
+        'Error',
+      ],
+      [
+        'meta và cause của lỗi database',
+        Object.assign(new Error(url, { cause: url }), {
+          code: secret,
+          meta: {
+            driverAdapterError: { cause: { kind: url, originalCode: secret } },
+          },
+        }),
+        'Error',
+      ],
+      [
+        'HttpException 500',
+        new InternalServerErrorException(url, { cause: url }),
+        'InternalServerErrorException',
+      ],
+      ['giá trị ném ra không phải Error', url, 'không rõ loại'],
+    ];
+
+    it.each(cases)('%s', (_name, exception, type) => {
+      const logError = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      const { host, response } = makeHost();
+
+      new ApiExceptionFilter().catch(exception, host);
+
+      expect(logError).toHaveBeenCalledOnce();
+      expect(logError.mock.calls[0][0]).toContain(
+        `${type}, nguyên nhân không xác định.`,
+      );
+      expect(logError.mock.calls.flat().join('\n')).not.toContain(secret);
+      expect(response.status).toHaveBeenCalledWith(500);
+      expect(response.json).toHaveBeenCalledWith({
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.',
+          details: {},
+        },
+      });
+    });
+
+    it('không ghi stack kể cả khi các dòng stack đúng định dạng vị trí', () => {
+      const logError = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      const error = new Error('x');
+      error.stack = `Error: x\n    at ${secret} (file:///app/${secret}.js:10:5)`;
+
+      new ApiExceptionFilter().catch(error, makeHost().host);
+
+      expect(logError.mock.calls).toEqual([
+        [
+          'Lỗi không dự kiến khi xử lý yêu cầu API: Error, nguyên nhân không xác định.',
+        ],
+      ]);
+    });
   });
 });
