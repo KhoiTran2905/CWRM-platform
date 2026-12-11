@@ -24,6 +24,7 @@ export interface RiskAiCallerScope {
 
 export interface RiskAiEvidence {
   id: string;
+  provenance: 'TASK_FACT' | 'SNAPSHOT_EVIDENCE';
   source: 'task' | 'evaluation' | 'rule' | 'impact';
   ruleId?: string;
   field: string;
@@ -74,6 +75,7 @@ export class RiskAiContext {
       ] as const
     ).map(([field, value]) => ({
       id: `task-${field}`,
+      provenance: 'TASK_FACT',
       source: 'task',
       field,
       value,
@@ -99,6 +101,7 @@ export class RiskAiContext {
       viewer,
     ).map((e): RiskAiEvidence => ({
       id: e.evidenceKey,
+      provenance: 'SNAPSHOT_EVIDENCE',
       source: e.source as RiskAiEvidence['source'],
       ...(e.ruleId ? { ruleId: e.ruleId } : {}),
       field: e.field,

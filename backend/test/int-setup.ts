@@ -1,5 +1,10 @@
 import { existsSync } from 'node:fs';
 
+process.env.GEMINI_API_KEY = 'synthetic-gemini-integration-key';
+globalThis.fetch = async () => {
+  throw new Error('Outbound fetch is disabled in integration tests.');
+};
+
 if (existsSync('.env')) process.loadEnvFile('.env');
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 if (!testDatabaseUrl) {
