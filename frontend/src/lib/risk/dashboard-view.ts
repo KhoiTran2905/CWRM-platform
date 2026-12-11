@@ -1,4 +1,4 @@
-import type { DashboardTaskRisk, RiskAlert } from "./contract";
+import type { ChatMessage, CurrentRisk, DashboardTaskRisk, RiskAlert, Snapshot } from "./contract";
 
 export interface RiskBadgePresentation {
   label: string;
@@ -98,4 +98,44 @@ export function canDeletePrivateThread(state: {
   processing: boolean;
 }): boolean {
   return state.hasThreadId && !state.denied && !state.busy && !state.processing;
+}
+
+const evidenceNumberFormatter = new Intl.NumberFormat("vi-VN", {
+  maximumFractionDigits: 2,
+});
+
+/**
+ * Định dạng giá trị bằng chứng đánh giá rủi ro; làm tròn số tối đa 2 chữ số thập phân.
+ */
+export function formatEvidenceValue(
+  value: string | number | boolean | null,
+  unit: string | null,
+): string {
+  if (value === null) return "Chưa có dữ liệu";
+  if (typeof value === "boolean") return value ? "Có" : "Không";
+  const formatted = typeof value === "number" ? evidenceNumberFormatter.format(value) : value;
+  const suffix = unit === "hours" ? " giờ" : unit === "percent" ? "%" : "";
+  return `${formatted}${suffix}`;
+}
+
+/**
+ * Phân biệt tin nhắn FAILED trống nội dung với tin nhắn bị ẩn do mất quyền ngữ cảnh.
+ */
+export function formatChatMessageText(
+  message: Pick<ChatMessage, "status" | "content">,
+): string {
+  if (message.content) return message.content;
+  if (message.status === "FAILED") {
+    return "Trợ lý chưa trả lời được lượt này. Bạn có thể thử lại hoặc đặt câu hỏi khác.";
+  }
+  return "Nội dung không còn được phép hiển thị trong ngữ cảnh hiện tại.";
+}
+
+/**
+ * Chỉ cung cấp snapshot để gắn liên kết #risk-evidence-* khi bản đánh giá còn hiệu lực và không lỗi.
+ */
+export function activeCitationSnapshot(current: CurrentRisk | null): Snapshot | null {
+  return current?.isCurrent && current.snapshot && !current.evaluationError
+    ? current.snapshot
+    : null;
 }

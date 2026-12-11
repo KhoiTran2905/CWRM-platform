@@ -431,7 +431,7 @@ export function ExecutionPanel({
       {notice && <div className="task-alert task-alert-success" role="status">{notice}</div>}
 
       <p>
-        Tiến độ hiện tại: <strong>{taskData.progress}%</strong> · Trở ngại đang mở:{" "}
+        Trở ngại đang mở:{" "}
         <strong style={{ color: taskData.openBlockerCount > 0 ? "#dc2626" : "inherit" }}>{taskData.openBlockerCount}</strong>
       </p>
 

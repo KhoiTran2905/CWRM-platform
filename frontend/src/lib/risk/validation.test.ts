@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { TaskApiError } from "@/lib/task/errors";
 import { alert, chatFailure, chatPayload, chatTurn, currentRisk, managerDashboard, myWorkDashboard, snapshot, threadView } from "./validation";
-import { canDeletePrivateThread, formatRiskStatus, formatWorkloadMetric, groupAlertsByRootCause, resolveDashboardPanelState } from "./dashboard-view";
+import { activeCitationSnapshot, canDeletePrivateThread, formatChatMessageText, formatEvidenceValue, formatRiskStatus, formatWorkloadMetric, groupAlertsByRootCause, resolveDashboardPanelState } from "./dashboard-view";
 const taskId = "11111111-1111-4111-8111-111111111111", snapshotId = "22222222-2222-4222-8222-222222222222", id = "33333333-3333-4333-8333-333333333333";
 const at = "2026-12-09T00:00:00.000Z";
 function rawSnapshot() { return { id: snapshotId, taskId, riskLevel: "LOW", baseLevel: "LOW", evaluatedAt: at, ruleVersion: "2.0.0", triggeredRules: [], evaluationCoverage: "COMPLETE", notEvaluated: [], evidence: [] }; }
@@ -174,4 +174,32 @@ test("canDeletePrivateThread stays independent of contextReady when thread owner
  assert.equal(canDeletePrivateThread({ hasThreadId: true, denied: false, busy: true, processing: false }), false);
  assert.equal(canDeletePrivateThread({ hasThreadId: true, denied: false, busy: false, processing: true }), false);
  assert.equal(canDeletePrivateThread({ hasThreadId: false, denied: false, busy: false, processing: false }), false);
+});
+
+test("formatEvidenceValue rounds numbers to at most 2 decimal places and handles null/boolean", () => {
+ assert.equal(formatEvidenceValue(null, "hours"), "Chưa có dữ liệu");
+ assert.equal(formatEvidenceValue(true, null), "Có");
+ assert.equal(formatEvidenceValue(false, null), "Không");
+ assert.equal(formatEvidenceValue(12.3456, "hours"), "12,35 giờ");
+ assert.equal(formatEvidenceValue(60, "percent"), "60%");
+});
+
+test("formatChatMessageText distinguishes FAILED turns from revoked-context redaction", () => {
+ assert.equal(
+  formatChatMessageText({ status: "FAILED", content: "" }),
+  "Trợ lý chưa trả lời được lượt này. Bạn có thể thử lại hoặc đặt câu hỏi khác.",
+ );
+ assert.equal(
+  formatChatMessageText({ status: "SUCCESS", content: "" }),
+  "Nội dung không còn được phép hiển thị trong ngữ cảnh hiện tại.",
+ );
+ assert.equal(formatChatMessageText({ status: "SUCCESS", content: "Phân tích hợp lệ" }), "Phân tích hợp lệ");
+});
+
+test("activeCitationSnapshot disables evidence anchor links when snapshot is stale or failed", () => {
+ const snap = snapshot(rawSnapshot(), taskId);
+ assert.equal(activeCitationSnapshot({ isCurrent: true, snapshot: snap, evaluationError: null }), snap);
+ assert.equal(activeCitationSnapshot({ isCurrent: false, snapshot: snap, evaluationError: null }), null);
+ assert.equal(activeCitationSnapshot({ isCurrent: true, snapshot: snap, evaluationError: "RISK_EVALUATION_FAILED" }), null);
+ assert.equal(activeCitationSnapshot(null), null);
 });

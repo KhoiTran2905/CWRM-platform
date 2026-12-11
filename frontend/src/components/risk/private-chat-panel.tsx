@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteThread, loadThread, sendChat } from "@/lib/risk/client";
-import { canDeletePrivateThread } from "@/lib/risk/dashboard-view";
+import { canDeletePrivateThread, formatChatMessageText } from "@/lib/risk/dashboard-view";
 import { chatFailure } from "@/lib/risk/validation";
 import type { Snapshot, ThreadView } from "@/lib/risk/contract";
 
@@ -48,7 +48,7 @@ export function PrivateChatPanel({ taskId, snapshot, contextReady, onRefresh }: 
     {visible.messages.map(m => <article className={`chat-message chat-${m.role.toLowerCase()}`} key={m.id}>
      <div className="risk-heading"><strong>{m.role === "USER" ? "Bạn" : "Trợ lý"}</strong><time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time></div>
      {m.status === "FAILED" && <span className="risk-pill risk-warning">Chưa trả lời thành công</span>}
-     <p>{m.content || "Nội dung không còn được phép hiển thị trong ngữ cảnh hiện tại."}</p>
+     <p>{formatChatMessageText(m)}</p>
      {m.evidenceRefs.filter(e => e.snapshotId === snapshot?.id && refs.has(e.evidenceId)).map(e => <a className="risk-reference" key={e.evidenceId} href={`#risk-evidence-${encodeURIComponent(e.evidenceId)}`}>Xem bằng chứng liên quan</a>)}
      {m.suggestions.map((s, i) => <div className="risk-suggestion" key={i}><strong>{s.title}</strong><p>{s.description}</p></div>)}
     </article>)}
