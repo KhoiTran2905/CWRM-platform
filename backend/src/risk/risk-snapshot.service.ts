@@ -152,6 +152,8 @@ export class RiskSnapshotService
   onApplicationBootstrap() {
     // Test gọi pollEvents/runHourly trực tiếp với đồng hồ tiêm vào.
     if (this.env.nodeEnv === 'test') return;
+    // Lúc server tắt, thời gian vẫn trôi nhưng fingerprint không đổi: không chờ hết 60 phút đầu (NQ05).
+    void this.runHourly();
     this.timers.push(
       setInterval(() => void this.pollEvents(), EVENT_POLL_MS),
       setInterval(() => void this.runHourly(), HOURLY_MS),
