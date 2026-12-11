@@ -20,6 +20,7 @@ import {
   type RiskChatProvider,
 } from '../src/ai/ai-provider.port.js';
 import { AiRetentionService } from '../src/ai/ai-retention.service.js';
+import { GeminiRiskChatProvider } from '../src/ai/gemini-risk-chat-provider.js';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { Clock } from '../src/common/clock.js';
@@ -615,6 +616,102 @@ describe('WP-040A · AI HTTP API and PostgreSQL persistence', () => {
     expect(generate.mock.lastCall?.[0].evidence).toEqual([
       { id: newFact.id, field: 'progress', value: 45, groupId: undefined },
     ]);
+  });
+
+  it('keeps the 0% answer visible while validating a new 60% snapshot and rejecting stale output', async () => {
+    const oldEvidence = { ...authorizedEvidence, value: 0 };
+    context = { ...defaultContext, evidence: [oldEvidence] };
+    const fetchImpl = vi.fn<typeof fetch>();
+    const reply = (claims: Array<{ evidenceId: string; value: number }>) =>
+      Response.json({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [{ text: JSON.stringify({ claims, actions: [] }) }],
+            },
+          },
+        ],
+      });
+    fetchImpl
+      .mockResolvedValueOnce(reply([{ evidenceId: 'E1', value: 0 }]))
+      .mockResolvedValueOnce(
+        reply([
+          { evidenceId: 'E1', value: 60 },
+          { evidenceId: 'E2', value: 60 },
+        ]),
+      )
+      .mockResolvedValueOnce(reply([{ evidenceId: 'E1', value: 0 }]));
+    const adapter = new GeminiRiskChatProvider({
+      apiKey: 'fixture-only',
+      fetchImpl,
+    });
+    generate.mockImplementation((turn) => adapter.generate(turn));
+
+    await send(member).expect(403);
+    await api(app, member).get(url()).expect(403);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    responsible.add(member.id);
+    const firstId = randomUUID();
+    const first = await send(member, firstId).expect(200);
+    expect(first.body.assistantMessage.content).toBe('Tiến độ: 0%');
+
+    await prisma.task.update({
+      where: { id: taskId },
+      data: {
+        version: { increment: 1 },
+        status: 'IN_PROGRESS',
+        currentInProgressSince: now,
+        progress: 60,
+      },
+    });
+    const currentSnapshotId = randomUUID();
+    const freshFact = {
+      ...authorizedEvidence,
+      id: 'ev-fresh-progress',
+      value: 60,
+    };
+    context = {
+      ...defaultContext,
+      snapshotId: currentSnapshotId,
+      evidence: [
+        freshFact,
+        { ...freshFact, id: 'task-progress', provenance: 'TASK_FACT' },
+      ],
+    };
+
+    const managerView = await api(app, manager).get(url()).expect(200);
+    expect(managerView.body.messages).toEqual([]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const second = await send(member).expect(200);
+    expect(second.body.assistantMessage).toMatchObject({
+      content: 'Tiến độ: 60%',
+      evidenceRefs: [
+        { snapshotId: currentSnapshotId, evidenceId: freshFact.id },
+      ],
+    });
+    expect(generate.mock.lastCall?.[0].history).toContainEqual({
+      role: 'ASSISTANT',
+      content: 'Tiến độ: 0%',
+    });
+
+    const rejected = await send(member).expect(502);
+    expect(rejected.body.error).toMatchObject({
+      code: 'AI_OUTPUT_INVALID',
+      details: { retryable: false, messageId: expect.any(String) },
+    });
+    expect((await send(member, firstId).expect(200)).body).toEqual(first.body);
+    const history = await api(app, member).get(url()).expect(200);
+    expect(
+      history.body.messages.filter(
+        ({ role }: { role: string }) => role === 'ASSISTANT',
+      ),
+    ).toMatchObject([
+      { status: 'SUCCESS', content: 'Tiến độ: 0%' },
+      { status: 'SUCCESS', content: 'Tiến độ: 60%' },
+      { status: 'FAILED', content: '', errorCode: 'AI_OUTPUT_INVALID' },
+    ]);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it('masks legacy assistant rows with no proof and denies their replay without refreshing TTL', async () => {

@@ -336,6 +336,38 @@ describe('WP-040A provider boundary', () => {
     });
   });
 
+  it.each([
+    [39.99945666666667, '40'],
+    [11.7615825, '11,76'],
+    [12.5, '12,5'],
+  ])('formats %s hours only in the failure fallback', (hours, displayHours) => {
+    const failure = message('', {
+      role: 'ASSISTANT',
+      status: 'FAILED',
+      errorCode: 'AI_PROVIDER_ERROR',
+      retryable: true,
+    });
+    const current = {
+      ...context,
+      evidence: [
+        { ...snapshotEvidence, value: 35.12345, unit: 'percent' },
+        {
+          ...snapshotEvidence,
+          id: 'snapshot-hours',
+          field: 'remainingHours',
+          value: hours,
+          unit: 'hours',
+        },
+      ],
+    };
+    expect(failedResponse(failure, current).details).toEqual({
+      retryable: true,
+      messageId: failure.id,
+      fallbackExplanation: `Dữ kiện hiện hành: progress = 35.12345 percent; remainingHours = ${displayHours} hours.`,
+    });
+    expect(current.evidence[1].value).toBe(hours);
+  });
+
   it('times out a hung provider and still handles its later rejection', async () => {
     vi.useFakeTimers();
     try {

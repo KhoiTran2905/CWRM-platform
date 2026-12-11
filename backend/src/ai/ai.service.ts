@@ -202,7 +202,9 @@ export class AiService {
         }
 
         // Map even invalid provider output only after the fresh ACL/context checks.
-        const checked = checkProviderResult(result, context);
+        const checked = checkProviderResult(result, context, (reason) =>
+          this.logger.warn('AI_OUTPUT_INVALID ' + reason),
+        );
         return this.persistTurn(
           tx,
           thread,
