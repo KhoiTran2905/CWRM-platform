@@ -1,9 +1,9 @@
 # CWRM frontend
 
-Next.js UI cho CWRM. Auth/Workspace, Task, Team, Assignment, Execution, RACI/Review,
-Milestone và Risk/AI dùng API backend thật qua proxy same-origin (`src/app/api`). Riêng
-Risk/AI phụ thuộc SHA backend cuối của CWRM-53/46 và chỉ hiển thị dữ liệu backend trả;
-không dùng mock/LOW mặc định. [Đối chiếu CWRM-14](../docs/ux/CWRM-14_Acceptance_Criteria_Verification.md)
+Next.js UI cho CWRM. Auth/Workspace, Task, Team, Assignment, Execution, RACI/Review
+và Milestone dùng API backend thật qua proxy same-origin (`src/app/api`). Phần Risk/AI
+được tích hợp ở nhánh/PR riêng của CWRM-59 (phụ thuộc PR #31/#21) và không dùng
+mock/LOW mặc định. [Đối chiếu CWRM-14](../docs/ux/CWRM-14_Acceptance_Criteria_Verification.md)
 và [Runbook FE CWRM-70](../docs/sprint4/CWRM-70_FE_Runbook_Check.md) ghi rõ phần đã kiểm tra
 và bằng chứng còn thiếu.
 
@@ -45,7 +45,7 @@ Chạy backend tại `http://localhost:3001` với `CORS_ORIGIN=http://localhost
 
 Sau khi build, chạy `node scripts/smoke-auth-workspace.mjs` để kiểm tra luồng HTTP với backend giả lập cục bộ: bảo vệ trang, đăng ký, đăng nhập, liệt kê/tạo/chọn Workspace và đăng xuất. Kiểm tra này xác nhận giao diện ghép API đúng định dạng; bằng chứng Web–API–DB thật cần chạy thêm với backend (trên `main`) và PostgreSQL.
 
-`src/lib/api/client.ts` là đầu mối dữ liệu minh họa cũ (không dùng cho màn nghiệp vụ hiện hành). Các màn Task/Risk dùng `src/lib/task` và `src/lib/risk` qua proxy server-side. Không đưa token hoặc API nội bộ vào biến `NEXT_PUBLIC`.
+`src/lib/api/client.ts` là đầu mối dữ liệu minh họa cũ (không dùng cho các màn Task/Review hiện hành). Các màn Task dùng `src/lib/task` qua proxy server-side. Không đưa token hoặc API nội bộ vào biến `NEXT_PUBLIC`.
 
 ## Bàn giao tích hợp Sprint 2
 

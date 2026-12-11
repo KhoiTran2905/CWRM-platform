@@ -1,22 +1,16 @@
-# CWRM-60 — Frontend hardening candidate, 10/12/2026
+# CWRM-60 — Frontend hardening (PR #36), 11/12/2026
 
-Nhánh riêng `feature/CWRM-59-60-risk-ai-preparation`, nền `50d6e9d`. Chưa phải RC.
-Đây là checklist hardening độc lập; không thay QA/UAT tích hợp.
+Nhánh `feature/CWRM-60-fe-hardening`, nền `origin/main` `3b70622`.
+Checklist này ghi đúng phạm vi của **PR #36**; phần Risk Dashboard (`/manager`, `/risk`) và AI Chat thuộc **PR #37 (CWRM-59)**.
 
-## Phần độc lập đã thực hiện
+## Phạm vi đã thực hiện trong PR #36
 
-- Risk page dùng Task API thật, không tiếp tục nhập dữ liệu demo/R01–R03 cũ làm dữ liệu sản phẩm.
-- Proxy Risk/AI giữ token ở server, whitelist body/query, same-origin, no-store;
-  không nhận history, snapshot, role, evaluatedAt hoặc riskLevel tự đặt từ browser.
-- UI tách loading/error/empty; chỉ 200 hợp lệ mới được trình bày danh sách rỗng.
-  Bổ sung trạng thái loading ban đầu cho panel đánh giá (trước đó khoảng trắng trong lúc chờ CurrentRisk).
-- Hủy response cũ bằng sequence; đổi Task remount, không trộn thread hai Task.
-- ACL/context lỗi: bỏ nội dung hội thoại, bản nháp và dữ liệu cũ; không hiện fallback từ lỗi 403/409.
-- Execution panel: GET/mutation mất quyền 401/403/404 ẩn snapshot/action đã lưu, có tải lại quyền.
-- Dữ liệu AI hiển thị như text, không dựng HTML từ nội dung provider, không gọi Gemini từ browser.
-- Nội dung assistant bị server redact thành chuỗi rỗng không giữ suggestions/evidence phụ trợ.
-- Có liên kết bỏ qua điều hướng cho bàn phím và thông tin mở/đóng menu cho trình đọc màn hình.
-- Rà soát `frontend/src/lib/api/client.ts` (vẫn fallback `demoTasks`/`demoRiskSnapshot` khi thiếu `NEXT_PUBLIC_API_BASE_URL` hoặc `NEXT_PUBLIC_TASK_API_ENABLED`): đã gỡ bỏ 2 call site cuối cùng khỏi luồng người dùng (`/manager` chuyển hướng sang `/risk` hoặc `/tasks` theo quyền; `/review` đọc trực tiếp `listTasksServer({ status: "REVIEW" })` từ API thật và dẫn tới chi tiết Task để nghiệm thu). Không còn trang nào dùng `isDemoWorkspace` hay `demoTasks`.
+- `/review`: bỏ `demoTasks`/`isDemoWorkspace`, nối trực tiếp `listTasksServer({ status: "REVIEW" })` qua API thật, có phân trang, `TaskErrorPanel` khi lỗi và phân biệt nút `"Mở & nghiệm thu"` (A) / `"Xem chi tiết"`.
+- `/tasks/[id]`: sửa lỗi hiển thị mã rút gọn Role/Skill bằng `resolveCatalogLabels` (không fallback ID rút gọn thay cho tên; báo rõ và cho thử lại khi danh mục lỗi/thiếu).
+- Execution panel: GET/mutation mất quyền 401/403/404 ẩn snapshot/action đã lưu, có tải lại quyền; bổ sung mapping `EFFORT_ALLOCATION_EXCEEDED` vào ô ước lượng (`errors.ts` + `errors.test.ts`).
+- Giao diện & điều hướng (`app-shell.tsx`, `globals.css`): skip link bàn phím, `aria-expanded` cho menu, bỏ thuật ngữ kỹ thuật `(UUID)` ở ô tìm kiếm nhanh.
+- Tài liệu chạy FE (`frontend/.env.example`, `frontend/README.md`, `CWRM-70_FE_Runbook_Check.md`): đồng bộ FE `3300`, BE `3001`, `CWRM_API_BASE_URL=http://localhost:3001/api/v1`, `CORS_ORIGIN=http://localhost:3300`, bỏ cờ demo cũ `NEXT_PUBLIC_TASK_API_ENABLED`.
+- Ghi chú phạm vi `lib/api/client.ts`: `/review` đã tách khỏi `lib/api/client.ts`; `/manager` và `/risk` nối API thật thuộc PR #37 (CWRM-59).
 
 ## Kiểm thử mục tiêu
 
@@ -66,14 +60,13 @@ Môi trường: Windows, worktree `C:\Users\admin\.codex\worktrees\sprint4-fe-ma
 | Hạng mục | Kết quả | Ghi chú |
 | --- | --- | --- |
 | `git diff --check` | PASS | Không lỗi whitespace/conflict |
-| Unit (`npm test`) | PASS 149/149 | Gồm 3 test mới cho `managerDashboard`, `myWorkDashboard`, `formatRiskStatus`, `formatWorkloadMetric`, `resolveDashboardPanelState` |
+| Unit (`npm test`) | PASS 136/136 | Gồm test `EFFORT_ALLOCATION_EXCEEDED` và `resolveCatalogLabels` (`errors.test.ts`) |
 | TypeScript (`npx tsc --noEmit`) | PASS | Không lỗi |
 | ESLint (`npm run lint`) | PASS | Không lỗi/cảnh báo |
-| Production build (`npm run build`) | PASS | 38/38 route dựng được, gồm `/risk`, `/api/risk/[...segments]`, `/tasks`, `/tasks/[id]` |
+| Production build (`npm run build`) | PASS | 38/38 route dựng được |
 | Dependency audit (`npm audit`) | PASS (0 vulnerabilities) | `cross-spawn` 7.0.6→7.1.2 & `typescript-eslint` 8.72.2→8.75.0 (chỉ dev tooling, giữ nguyên Next/React/production deps) |
-| Browser 390/768/1440, sáng/tối, Manager/Member | NOT RUN | Chưa có Playwright/Chromium và backend/DB QA chạy trong lượt này |
-| Live Risk Engine / Gemini | NOT RUN | PR #31 (`01a6790`) và PR #21 (`d4f8f7c`) chưa tích hợp vào `main`; chưa có Gemini live |
-| Web → proxy → API → DB | NOT RUN | Port 3001/3300 đóng; không đụng DB development trên 5432 |
+| Browser 390/768/1440, sáng/tối, Manager/Member | NOT RUN | Chưa chạy trình duyệt trực quan trên build PR #36 |
+| Web → proxy → API → DB (phạm vi `/review`, Role/Skill) | PASS (isolated QA) | Đã kiểm HTTP qua FE `3300` → BE `3001` (PR #31) → Postgres `55456`; chờ Ban smoke sau merge |
 
 Kết luận: hardening ở mức mã nguồn + unit/lint/typecheck/build/audit đạt. **Chưa** đủ điều kiện
 xác nhận UI đạt trên trình duyệt thật hoặc tuyên bố CWRM-60 Done.
