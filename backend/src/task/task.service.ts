@@ -12,6 +12,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type { QualifyingActivityType } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WorkspaceAccess } from '../workspace/workspace.decorators.js';
+import { TaskRiskReader, type TaskRiskSummary } from './task-risk.reader.js';
 import type {
   RequiredPeoplePatchRequest,
   TaskCreateRequest,
@@ -61,7 +62,7 @@ export const TASK_SELECT = {
   version: true,
   createdAt: true,
   updatedAt: true,
-  team: { select: { name: true } },
+  team: { select: { name: true, workspaceId: true } },
   milestone: { select: { name: true } },
   accountableMembership: {
     select: { user: { select: { displayName: true } } },
@@ -120,9 +121,6 @@ export const TASK_SELECT = {
 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
-/** Bộ lọc của GET /tasks cần module chưa triển khai (P-02 của 0.3.4-draft, EST-03). */
-const UNSUPPORTED_FILTERS = ['riskLevel'] as const;
-
 interface LockedTask {
   id: string;
   team_id: string;
@@ -152,28 +150,58 @@ export class TaskService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly clock: Clock,
+    private readonly risk: TaskRiskReader,
   ) {}
 
-  /**
-   * MANAGER thấy task của mọi team trong workspace, MEMBER chỉ task của team mình đang là thành viên ACTIVE.
-   * Validation và kiểm quyền chạy trước (guard, ValidationPipe); sau đó bộ lọc chưa hỗ trợ trả 422 cho cả request.
-   */
   async list(access: WorkspaceAccess, userId: string, query: TaskListQuery) {
-    const unsupported = UNSUPPORTED_FILTERS.filter(
-      (name) => query[name] !== undefined,
-    );
-    if (unsupported.length > 0) {
-      throw new ApiException(
-        'FILTER_NOT_AVAILABLE',
-        422,
-        'Bộ lọc này chưa được hỗ trợ vì module nguồn chưa triển khai.',
-        { unsupportedFilters: [...unsupported].sort() },
-      );
-    }
+    const where = await this.listWhere(access, userId, query);
+    const [total, rows] = await Promise.all([
+      this.prisma.task.count({ where }),
+      this.prisma.task.findMany({
+        where,
+        select: TASK_SELECT,
+        orderBy: [{ deadlineAt: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+      }),
+    ]);
+    return {
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      items: await presentTasks(
+        this.prisma,
+        rows,
+        access.role,
+        userId,
+        this.risk,
+      ),
+    };
+  }
 
-    const where: Prisma.TaskWhereInput = {
+  /**
+   * Điều kiện của GET /tasks, dùng chung với dashboard. MANAGER thấy task của mọi team trong workspace, MEMBER chỉ
+   * task của team mình đang là thành viên ACTIVE. riskLevel lọc theo risk.riskLevel của response Task.
+   */
+  async listWhere(
+    access: WorkspaceAccess,
+    userId: string,
+    query: TaskListQuery,
+  ): Promise<Prisma.TaskWhereInput> {
+    return {
       ...(query.openWorkState
         ? await this.openWorkStateWhere(access.workspaceId, query.openWorkState)
+        : {}),
+      ...(query.riskLevel
+        ? {
+            AND: {
+              id: {
+                in: await this.risk.taskIdsAtLevel(
+                  access.workspaceId,
+                  query.riskLevel,
+                ),
+              },
+            },
+          }
         : {}),
       team: {
         workspaceId: access.workspaceId,
@@ -213,21 +241,6 @@ export class TaskService {
           }
         : {}),
     };
-    const [total, rows] = await Promise.all([
-      this.prisma.task.count({ where }),
-      this.prisma.task.findMany({
-        where,
-        select: TASK_SELECT,
-        orderBy: [{ deadlineAt: 'asc' }, { id: 'asc' }],
-        ...pageArgs(query),
-      }),
-    ]);
-    return {
-      page: query.page,
-      pageSize: query.pageSize,
-      total,
-      items: await presentTasks(this.prisma, rows, access.role, userId),
-    };
   }
 
   /**
@@ -263,7 +276,7 @@ export class TaskService {
       where: { id: taskId },
       select: TASK_SELECT,
     });
-    return presentTask(this.prisma, row, access.role, userId);
+    return presentTask(this.prisma, row, access.role, userId, this.risk);
   }
 
   /**
@@ -366,7 +379,7 @@ export class TaskService {
         after: auditSnapshot(task),
         at: now,
       });
-      return presentTask(tx, task, 'MANAGER', actorUserId);
+      return presentTask(tx, task, 'MANAGER', actorUserId, this.risk);
     });
   }
 
@@ -435,7 +448,7 @@ export class TaskService {
         });
       }
       if (changed.length === 0)
-        return presentTask(tx, current, access.role, actorUserId);
+        return presentTask(tx, current, access.role, actorUserId, this.risk);
       if (changed.includes('effortEstimateHours')) {
         await assertEstimateCoversAllocation(
           tx,
@@ -502,7 +515,7 @@ export class TaskService {
         reason: input.reason ?? null,
         at: now,
       });
-      return presentTask(tx, updated, access.role, actorUserId);
+      return presentTask(tx, updated, access.role, actorUserId, this.risk);
     });
   }
 
@@ -527,7 +540,7 @@ export class TaskService {
         select: TASK_SELECT,
       });
       if (current.requiredPeople === input.requiredPeople) {
-        return presentTask(tx, current, access.role, actorUserId);
+        return presentTask(tx, current, access.role, actorUserId, this.risk);
       }
       const occupiedSlots = countOccupied(current.assignments);
       if (input.requiredPeople < occupiedSlots) {
@@ -574,7 +587,7 @@ export class TaskService {
         },
         at: now,
       });
-      return presentTask(tx, updated, access.role, actorUserId);
+      return presentTask(tx, updated, access.role, actorUserId, this.risk);
     });
   }
 }
@@ -899,29 +912,41 @@ export async function affectedTaskCounts(
   return new Map(rows.map((row) => [row.root, row.n]));
 }
 
-/** formatTask kèm affectedTaskCount; mọi response Task đi qua đây để số liệu nhất quán. */
+/** formatTask kèm affectedTaskCount và risk; mọi response Task đi qua đây để số liệu nhất quán. */
 export async function presentTask(
   db: Db | PrismaService,
   row: TaskRow,
   viewerRole: 'MANAGER' | 'MEMBER',
   viewerUserId: string,
+  risk: TaskRiskReader,
 ) {
-  const counts = await affectedTaskCounts(db, [row.id]);
-  return formatTask(row, viewerRole, viewerUserId, counts.get(row.id) ?? 0);
+  const [task] = await presentTasks(db, [row], viewerRole, viewerUserId, risk);
+  return task!;
 }
 
+/** Các task phải cùng workspace. */
 export async function presentTasks(
   db: Db | PrismaService,
   rows: TaskRow[],
   viewerRole: 'MANAGER' | 'MEMBER',
   viewerUserId: string,
+  risk: TaskRiskReader,
 ) {
+  if (rows.length === 0) return [];
   const counts = await affectedTaskCounts(
     db,
     rows.map((row) => row.id),
   );
+  const risks = await risk.summaries(db, rows[0]!.team.workspaceId, [
+    ...new Set(
+      rows.flatMap((row) => [
+        row.id,
+        ...row.predecessorLinks.map((link) => link.predecessor.id),
+      ]),
+    ),
+  ]);
   return rows.map((row) =>
-    formatTask(row, viewerRole, viewerUserId, counts.get(row.id) ?? 0),
+    formatTask(row, viewerRole, viewerUserId, counts.get(row.id) ?? 0, risks),
   );
 }
 
@@ -930,10 +955,14 @@ type DependencyTaskRow = Prisma.TaskGetPayload<{
 }>;
 
 /**
- * TaskDependencySummary. Cảnh báo chỉ cho predecessor: BLOCKED, hoặc chưa DONE mà đã quá deadline.
- * shortcut: PREDECESSOR_AT_RISK cần risk snapshot hiện hành, WP-037 (CWRM-53) bổ sung khi có snapshot.
+ * TaskDependencySummary. Cảnh báo chỉ cho predecessor chưa DONE, theo thứ tự: BLOCKED, đã quá deadline, rồi risk
+ * snapshot hiện hành MEDIUM/HIGH.
  */
-function dependencySummary(task: DependencyTaskRow, isPredecessor: boolean) {
+function dependencySummary(
+  task: DependencyTaskRow,
+  isPredecessor: boolean,
+  risk?: TaskRiskSummary,
+) {
   let dependencyWarning: string | null = null;
   if (isPredecessor && task.status === 'BLOCKED') {
     dependencyWarning = 'PREDECESSOR_BLOCKED';
@@ -943,6 +972,8 @@ function dependencySummary(task: DependencyTaskRow, isPredecessor: boolean) {
     task.deadlineAt.getTime() < Date.now()
   ) {
     dependencyWarning = 'PREDECESSOR_OVERDUE';
+  } else if (isPredecessor && risk?.isCurrent && risk.riskLevel !== 'LOW') {
+    dependencyWarning = 'PREDECESSOR_AT_RISK';
   }
   return {
     taskId: task.id,
@@ -959,6 +990,7 @@ export function formatTask(
   viewerRole: 'MANAGER' | 'MEMBER',
   viewerUserId: string,
   affectedTaskCount: number,
+  risks: ReadonlyMap<string, TaskRiskSummary>,
 ) {
   const isManager = viewerRole === 'MANAGER';
   const openBlockers = row.blockers.filter((b) => b.status === 'OPEN');
@@ -1163,7 +1195,7 @@ export function formatTask(
     requiredRoleIds: row.roleRequirements.map((item) => item.roleId),
     requiredSkillIds: row.skillRequirements.map((item) => item.skillId),
     predecessors: row.predecessorLinks.map((link) =>
-      dependencySummary(link.predecessor, true),
+      dependencySummary(link.predecessor, true, risks.get(link.predecessor.id)),
     ),
     successors: row.successorLinks.map((link) =>
       dependencySummary(link.successor, false),
@@ -1194,7 +1226,7 @@ export function formatTask(
     openBlockerSince:
       continuousBlockerSince(row.blockers)?.toISOString() ?? null,
     affectedTaskCount,
-    risk: null,
+    risk: risks.get(row.id) ?? null,
     availableActions,
     myRequestStatus,
     // C49-RV02: chỉ withdrawal PENDING của chính người xem, đủ để gọi cancel sau khi tải lại trang.

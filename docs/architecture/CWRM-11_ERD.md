@@ -198,6 +198,7 @@ erDiagram
     tasks { UUID id PK }
     accounts { UUID id PK }
     workspaces { UUID id PK }
+    milestones { UUID id PK }
     risk_snapshots {
         UUID id PK
         UUID task_id FK
@@ -212,15 +213,16 @@ erDiagram
     risk_evaluation_gaps { UUID id PK UUID snapshot_id FK VARCHAR rule_id TIMESTAMPTZ horizon_at UUID subject_user_id FK VARCHAR reason_code }
     alerts {
         UUID id PK
-        UUID task_id FK
-        UUID current_snapshot_id FK
+        UUID task_id FK "nullable"
+        UUID milestone_id FK "nullable"
+        UUID current_snapshot_id FK "nullable"
         VARCHAR type
         VARCHAR group_key
         VARCHAR rule_id
         VARCHAR status
         TIMESTAMPTZ resolved_at
     }
-    alert_recipients { UUID id PK UUID alert_id FK UUID user_id FK TIMESTAMPTZ read_at }
+    alert_recipients { UUID id PK UUID alert_id FK UUID user_id FK VARCHAR_array recipient_labels TIMESTAMPTZ read_at }
     ai_threads {
         UUID id PK
         UUID workspace_id FK
@@ -246,7 +248,8 @@ erDiagram
     risk_snapshots ||--o{ risk_evidence : explains
     risk_snapshots ||--o{ risk_evaluation_gaps : records
     accounts o|--o{ risk_evaluation_gaps : subject
-    tasks ||--o{ alerts : alerts
+    tasks o|--o{ alerts : alerts
+    milestones o|--o{ alerts : confirms
     risk_snapshots o|--o{ alerts : current
     alerts ||--o{ alert_recipients : notifies
     accounts ||--o{ alert_recipients : reads
@@ -257,7 +260,7 @@ erDiagram
     accounts o|--o{ audit_logs : authors
 ```
 
-`read_at` thuộc người nhận; `alerts.resolved_at` thuộc alert. Alert lưu theo từng task; `group_key` chỉ là khóa UI để gộp hiển thị. Không có bảng recommendation riêng; chat là cơ chế AI duy nhất. `ManagerIntervention` được dựng từ `audit_logs` với action `MANAGER_INTERVENTION`, không thêm bảng.
+`read_at` thuộc người nhận; `alerts.resolved_at` thuộc alert. Alert RISK và EARLY_DEPENDENCY lưu theo từng task; MILESTONE_CONFIRMATION lưu theo milestone (C53-D04). `group_key` chỉ là khóa UI để gộp hiển thị. Không có bảng recommendation riêng; chat là cơ chế AI duy nhất. `ManagerIntervention` được dựng từ `audit_logs` với action `MANAGER_INTERVENTION`, không thêm bảng.
 
 ## 5. Từ điển dữ liệu
 
@@ -305,8 +308,8 @@ Mọi bảng có `id UUID PK`. Bảng nghiệp vụ có `created_at TIMESTAMPTZ 
 | risk_snapshots | task_id UUID NN FK; risk_level, base_level VARCHAR(8) NN; evaluation_coverage VARCHAR(12) NN; evaluated_at TIMESTAMPTZ NN; rule_version VARCHAR(80) NN; triggered_rules TEXT[] NN; input_fingerprint VARCHAR(80) NN; input_context JSONB NN; trigger_source VARCHAR(12) NN; created_at TIMESTAMPTZ NN | Bất biến; LOW/MEDIUM/HIGH; coverage COMPLETE/PARTIAL; trigger EVENT/HOURLY/MANUAL; HOURLY dùng giờ server UTC, chu kỳ không quá 60 phút; rule ID khớp `^R(0[1-9]|1[0-3])$`. |
 | risk_evidence | risk_snapshot_id UUID NN FK; evidence_key VARCHAR(40) NN; group_key VARCHAR(40) ?; source VARCHAR(16) NN; rule_id VARCHAR(3) ?; field VARCHAR(100) NN; value JSONB NN; unit VARCHAR(32) ?; created_at TIMESTAMPTZ NN | UQ snapshot_id,evidence_key; rule_id null hoặc R01–R13. API evidence.id ánh xạ evidence_key; `evidence.groupId` ánh xạ `group_key`, nullable và ổn định trong snapshot. |
 | risk_evaluation_gaps | snapshot_id UUID NN FK; rule_id VARCHAR(3) NN; horizon_at TIMESTAMPTZ ?; subject_user_id UUID ? FK; reason_code VARCHAR(32) NN; message TEXT NN; created_at TIMESTAMPTZ NN | Bảng con cho `notEvaluated[]`; reasonCode CAPACITY_NOT_DECLARED/CAPACITY_NOT_APPROVED/CAPACITY_ZERO/REMAINING_EFFORT_MISSING. |
-| alerts | task_id UUID NN FK; current_snapshot_id UUID ? FK; type VARCHAR(24) NN; group_key VARCHAR(240) NN; rule_id VARCHAR(3) ?; risk_level VARCHAR(8) ?; status VARCHAR(12) NN; opened_at TIMESTAMPTZ NN; resolved_at TIMESTAMPTZ ?; created_at, updated_at | RISK/EARLY_DEPENDENCY/MILESTONE_CONFIRMATION; alert ghi theo task; group_key chỉ phục vụ UI. Early dependency chỉ phát khi predecessor trực tiếp có risk hiện hành MEDIUM/HIGH; không phát chỉ vì chưa DONE, không chép riskLevel và độc lập R06/R07. `resolved_at` khác read_at của recipient. |
-| alert_recipients | alert_id UUID NN FK; user_id UUID NN FK; recipient_labels VARCHAR(1)[] NN; read_at TIMESTAMPTZ ?; created_at TIMESTAMPTZ NN | UQ alert_id,user_id; labels A/R; `read_at` nằm ở người nhận. |
+| alerts | task_id UUID ? FK; milestone_id UUID ? FK; current_snapshot_id UUID ? FK; type VARCHAR(24) NN; group_key VARCHAR(240) NN; rule_id VARCHAR(3) ?; risk_level VARCHAR(8) ?; status VARCHAR(12) NN; opened_at TIMESTAMPTZ NN; resolved_at TIMESTAMPTZ ?; created_at, updated_at | RISK/EARLY_DEPENDENCY/MILESTONE_CONFIRMATION. CHECK theo type: RISK và EARLY_DEPENDENCY có task_id; MILESTONE_CONFIRMATION có milestone_id và task_id null (C53-D04). Mỗi nguyên nhân tối đa một alert OPEN (partial unique). group_key chỉ phục vụ UI. Early dependency chỉ phát khi predecessor trực tiếp có risk hiện hành MEDIUM/HIGH; không phát chỉ vì chưa DONE, không chép riskLevel và độc lập R06/R07. `resolved_at` khác read_at của recipient. |
+| alert_recipients | alert_id UUID NN FK; user_id UUID NN FK; recipient_labels VARCHAR(8)[] NN; read_at TIMESTAMPTZ ?; created_at TIMESTAMPTZ NN | UQ alert_id,user_id; labels A/R/MANAGER (C53-D05); `read_at` nằm ở người nhận, trở lại null khi mức risk của alert tăng (C53-RV04). |
 | ai_threads | workspace_id UUID NN FK; task_id UUID NN FK; user_id UUID NN FK; last_message_at TIMESTAMPTZ ?; expires_at TIMESTAMPTZ ?; processing_started_at TIMESTAMPTZ ?; version INTEGER NN; created_at, updated_at | UQ workspace_id,task_id,user_id. Một thread private cho mỗi user/task; processing_started_at khóa một lượt; hết hạn sau 90 ngày từ tin cuối. |
 | ai_messages | thread_id UUID NN FK; role VARCHAR(12) NN; content TEXT NN; status VARCHAR(12) ?; error_code VARCHAR(80) ?; evidence_refs JSONB NN; suggestions JSONB NN; context JSONB ?; provider VARCHAR(120) ?; model VARCHAR(160) ?; latency_ms INTEGER ?; usage JSONB ?; client_message_id UUID NN; created_at TIMESTAMPTZ NN | USER/ASSISTANT; status SUCCESS/FAILED chỉ cho ASSISTANT; tin USER có status null, tin ASSISTANT FAILED có error_code. UQ thread_id,client_message_id,role giữ nguyên. Cùng client_message_id replay nguyên kết quả đã lưu, kể cả lỗi FAILED; retry chủ động sau FAILED dùng ID mới để gọi provider. Lượt bị từ chối 403/409 không lưu nên cùng ID được xử lý như lượt mới. Không lưu prompt thô. Giữ tối đa 50 tin/thread. |
 | audit_logs | actor_user_id UUID ? FK→accounts.id; actor_kind VARCHAR(8) NN; object_type VARCHAR(40) NN; object_id UUID NN; action VARCHAR(80) NN; before_value, after_value JSONB ?; reason TEXT ?; created_at TIMESTAMPTZ NN | Append-only; USER/SYSTEM; object_id đa hình nên không FK tới một bảng cụ thể. Lưu old/new effort, role, withdrawal, replacement, capacity và quyết định Manager. |

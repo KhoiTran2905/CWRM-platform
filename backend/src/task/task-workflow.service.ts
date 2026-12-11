@@ -18,6 +18,7 @@ import {
   presentTask,
   TASK_SELECT,
 } from './task.service.js';
+import { TaskRiskReader } from './task-risk.reader.js';
 
 type Db = Prisma.TransactionClient;
 
@@ -43,6 +44,7 @@ export class TaskWorkflowService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly clock: Clock,
+    private readonly risk: TaskRiskReader,
   ) {}
 
   /** WORKSPACE_MANAGER hoặc TASK_RESPONSIBLE; TO_DO, A hợp lệ, có ít nhất một R Accepted. Accept không tự Start. */
@@ -301,7 +303,7 @@ export class TaskWorkflowService {
       reason: change.reason ?? null,
       at: change.now,
     });
-    return presentTask(tx, updated, access.role, actorUserId);
+    return presentTask(tx, updated, access.role, actorUserId, this.risk);
   }
 }
 

@@ -353,28 +353,7 @@ describe('WP-015A · Task CRUD Core với PostgreSQL', () => {
   });
 
   describe('GET /tasks — bộ lọc (P-02 của 0.3.4-draft)', () => {
-    it('bộ lọc chưa hỗ trợ trả 422 cho cả request, liệt kê đúng tên và sắp theo tên', async () => {
-      const { manager, workspaceId, contentTeam } = await setup();
-      await createTask(manager, contentTeam);
-      const base = `/tasks?workspaceId=${workspaceId}`;
-
-      const one = await api(app, manager)
-        .get(`${base}&riskLevel=HIGH`)
-        .expect(422);
-      expect(one.body.error).toEqual({
-        code: 'FILTER_NOT_AVAILABLE',
-        message: expect.any(String),
-        details: { unsupportedFilters: ['riskLevel'] },
-      });
-      const all = await api(app, manager)
-        .get(
-          `${base}&status=TO_DO&riskLevel=LOW&responsibleUserId=${manager.id}&openWorkState=OPEN`,
-        )
-        .expect(422);
-      expect(all.body.error.details.unsupportedFilters).toEqual(['riskLevel']);
-    });
-
-    it('validation chạy trước 422; người ngoài workspace vẫn nhận 404', async () => {
+    it('giá trị bộ lọc sai miền trả 400; người ngoài workspace vẫn nhận 404', async () => {
       const { manager, outsider, workspaceId } = await setup();
       const base = `/tasks?workspaceId=${workspaceId}`;
       const invalid = await api(app, manager)

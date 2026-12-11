@@ -140,6 +140,8 @@ model Account {
   workUpdates             WorkUpdate[]
   createdDependencies     TaskDependency[]
   blockedPeriods          BlockedPeriod[]       @relation("BlockedPeriodActor")
+  riskGapSubjects         RiskEvaluationGap[]
+  alertRecipients         AlertRecipient[]
   endedBlockedPeriods     BlockedPeriod[]       @relation("BlockedPeriodEnder")
 
   @@map("accounts")
@@ -292,6 +294,7 @@ model Milestone {
   updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   team              Team            @relation(fields: [teamId], references: [id], onDelete: Restrict)
   confirmedBy       Account?        @relation("MilestoneConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  alerts            Alert[]
   tasks             Task[]
 
   @@unique([teamId, id])
@@ -349,6 +352,8 @@ model Task {
    */
   successorLinks             TaskDependency[]        @relation("DependencyPredecessor")
   blockedPeriods             BlockedPeriod[]
+  riskSnapshots              RiskSnapshot[]
+  alerts                     Alert[]
 
   @@unique([teamId, id])
   @@index([teamId, status, deadlineAt])
@@ -688,4 +693,102 @@ model BlockedPeriod {
 
   @@index([taskId, startedAt, endedAt])
   @@map("blocked_periods")
+}
+
+/// WP-037: snapshot bất biến của một lần đánh giá Risk Engine thành công cho một task.
+/// Miền giá trị (level, coverage, trigger, rule ID, fingerprint) kiểm bằng CHECK trong migration.
+model RiskSnapshot {
+  id                 String              @id @default(uuid()) @db.Uuid
+  taskId             String              @map("task_id") @db.Uuid
+  riskLevel          String              @map("risk_level") @db.VarChar(8)
+  baseLevel          String              @map("base_level") @db.VarChar(8)
+  evaluationCoverage String              @map("evaluation_coverage") @db.VarChar(12)
+  evaluatedAt        DateTime            @map("evaluated_at") @db.Timestamptz(3)
+  ruleVersion        String              @map("rule_version") @db.VarChar(80)
+  triggeredRules     String[]            @map("triggered_rules")
+  inputFingerprint   String              @map("input_fingerprint") @db.VarChar(80)
+  inputContext       Json                @map("input_context")
+  triggerSource      String              @map("trigger_source") @db.VarChar(12)
+  createdAt          DateTime            @map("created_at") @db.Timestamptz(3)
+  task               Task                @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  evidence           RiskEvidence[]
+  gaps               RiskEvaluationGap[]
+  alerts             Alert[]
+
+  @@index([taskId, evaluatedAt(sort: Desc)])
+  @@map("risk_snapshots")
+}
+
+model RiskEvidence {
+  id             String       @id @default(uuid()) @db.Uuid
+  riskSnapshotId String       @map("risk_snapshot_id") @db.Uuid
+  evidenceKey    String       @map("evidence_key") @db.VarChar(40)
+  groupKey       String?      @map("group_key") @db.VarChar(40)
+  source         String       @db.VarChar(16)
+  ruleId         String?      @map("rule_id") @db.VarChar(3)
+  field          String       @db.VarChar(100)
+  value          Json
+  unit           String?      @db.VarChar(32)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(3)
+  snapshot       RiskSnapshot @relation(fields: [riskSnapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([riskSnapshotId, evidenceKey])
+  @@map("risk_evidence")
+}
+
+model RiskEvaluationGap {
+  id            String       @id @default(uuid()) @db.Uuid
+  snapshotId    String       @map("snapshot_id") @db.Uuid
+  ruleId        String       @map("rule_id") @db.VarChar(3)
+  horizonAt     DateTime?    @map("horizon_at") @db.Timestamptz(3)
+  subjectUserId String?      @map("subject_user_id") @db.Uuid
+  reasonCode    String       @map("reason_code") @db.VarChar(32)
+  message       String       @db.Text
+  createdAt     DateTime     @map("created_at") @db.Timestamptz(3)
+  snapshot      RiskSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  subjectUser   Account?     @relation(fields: [subjectUserId], references: [id], onDelete: Restrict)
+
+  @@index([snapshotId, ruleId, horizonAt, subjectUserId])
+  @@map("risk_evaluation_gaps")
+}
+
+/// WP-037: alert theo task (RISK, EARLY_DEPENDENCY) hoặc theo milestone (MILESTONE_CONFIRMATION, task_id null).
+/// Miền giá trị và "mỗi khóa chỉ một alert OPEN" kiểm bằng CHECK/partial unique index trong migration.
+model Alert {
+  id                String           @id @default(uuid()) @db.Uuid
+  taskId            String?          @map("task_id") @db.Uuid
+  milestoneId       String?          @map("milestone_id") @db.Uuid
+  currentSnapshotId String?          @map("current_snapshot_id") @db.Uuid
+  type              String           @db.VarChar(24)
+  groupKey          String           @map("group_key") @db.VarChar(240)
+  ruleId            String?          @map("rule_id") @db.VarChar(3)
+  riskLevel         String?          @map("risk_level") @db.VarChar(8)
+  status            String           @db.VarChar(12)
+  openedAt          DateTime         @map("opened_at") @db.Timestamptz(3)
+  resolvedAt        DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  createdAt         DateTime         @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @map("updated_at") @db.Timestamptz(3)
+  task              Task?            @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  milestone         Milestone?       @relation(fields: [milestoneId], references: [id], onDelete: Restrict)
+  currentSnapshot   RiskSnapshot?    @relation(fields: [currentSnapshotId], references: [id], onDelete: Restrict)
+  recipients        AlertRecipient[]
+
+  @@index([taskId, status])
+  @@index([groupKey, status])
+  @@map("alerts")
+}
+
+model AlertRecipient {
+  id              String    @id @default(uuid()) @db.Uuid
+  alertId         String    @map("alert_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  recipientLabels String[]  @map("recipient_labels") @db.VarChar(8)
+  readAt          DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt       DateTime  @map("created_at") @db.Timestamptz(3)
+  alert           Alert     @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  user            Account   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([alertId, userId])
+  @@index([userId, readAt])
+  @@map("alert_recipients")
 }
