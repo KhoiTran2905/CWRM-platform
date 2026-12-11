@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { ProviderTurn } from './ai-provider.port.js';
 import { GeminiRiskChatProvider } from './gemini-risk-chat-provider.js';
 
@@ -144,6 +145,58 @@ describe('GeminiRiskChatProvider with controlled HTTP fixtures', () => {
   ])('rejects %s as invalid output', async (_name, reply) => {
     fetchImpl.mockResolvedValue(structuredReply(reply));
     expect(await generate()).toEqual(invalid);
+  });
+
+  it('accepts fresh progress with historical zero and keeps verified snapshot citations when rendering duplicates', async () => {
+    const fresh: ProviderTurn = {
+      question: 'Tiến độ hiện tại?',
+      history: [
+        { role: 'USER', content: 'Tiến độ trước đó?' },
+        { role: 'ASSISTANT', content: 'Tiến độ: 0%' },
+      ],
+      evidence: [
+        { id: 'ev-progress', field: 'progress', value: 60 },
+        { id: 'task-progress', field: 'progress', value: 60 },
+        { id: 'ev-hours', field: 'remainingHours', value: 11.55280194444444 },
+      ],
+    };
+    const claims = [
+      { evidenceId: 'E1', value: 60 },
+      { evidenceId: 'E2', value: 60 },
+      { evidenceId: 'E3', value: 11.55280194444444 },
+    ];
+    fetchImpl
+      .mockResolvedValueOnce(structuredReply({ claims, actions: [] }))
+      .mockResolvedValueOnce(
+        structuredReply({
+          claims: [{ evidenceId: 'E1', value: 0 }],
+          actions: [],
+        }),
+      )
+      .mockResolvedValueOnce(
+        structuredReply({
+          claims: [{ evidenceId: 'E3', value: 11.55 }],
+          actions: [],
+        }),
+      );
+    expect(await generate(fresh)).toMatchObject({
+      ok: true,
+      content: 'Tiến độ: 60%\nThời gian đến hạn: ≈11,55 giờ',
+      evidenceIds: ['ev-progress', 'task-progress', 'ev-hours'],
+    });
+    const diagnostic = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      expect(await generate(fresh)).toEqual(invalid);
+      expect(await generate(fresh)).toEqual(invalid);
+      expect(diagnostic.mock.calls).toEqual([
+        ['AI_OUTPUT_INVALID VALUE_MISMATCH'],
+        ['AI_OUTPUT_INVALID VALUE_MISMATCH'],
+      ]);
+    } finally {
+      diagnostic.mockRestore();
+    }
   });
 
   it('renders a fixed no-evidence response for a valid empty selection', async () => {
@@ -294,13 +347,11 @@ describe('GeminiRiskChatProvider with controlled HTTP fixtures', () => {
       throw new Error('Expected a JSON request body');
     expect(body).not.toContain('private-');
     const { contents, generationConfig } = JSON.parse(body);
-    expect(contents).toHaveLength(10);
-    expect(contents[0]).toEqual({
-      role: 'user',
-      parts: [{ text: 'Visible history 2' }],
-    });
-    expect(JSON.parse(contents[9].parts[0].text)).toEqual({
+    expect(contents).toHaveLength(1);
+    expect(contents[0].role).toBe('user');
+    expect(JSON.parse(contents[0].parts[0].text)).toEqual({
       question: turn.question,
+      history: input.history.slice(-9),
       evidence: [
         { id: 'E1', field: 'progress', value: 30, unit: '%', group: 'G1' },
         {

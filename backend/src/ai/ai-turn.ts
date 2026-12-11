@@ -81,6 +81,11 @@ export function failedResponse(
   });
 }
 
+const fallbackHoursFormat = new Intl.NumberFormat('vi-VN', {
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+
 function fallbackExplanation(context: AiContext | null): string | null {
   if (!context?.snapshotId) return null;
   const evidence = context.evidence
@@ -91,7 +96,11 @@ function fallbackExplanation(context: AiContext | null): string | null {
     .slice(0, 6)
     .map(({ ruleId, field, value, unit }) => {
       const label = ruleId ? `${ruleId} ${field}` : field;
-      return `${label} = ${String(value)}${unit ? ` ${unit}` : ''}`;
+      const displayValue =
+        unit === 'hours' && typeof value === 'number'
+          ? fallbackHoursFormat.format(value)
+          : String(value);
+      return `${label} = ${displayValue}${unit ? ` ${unit}` : ''}`;
     })
     .filter((line) => Buffer.byteLength(line, 'utf8') <= 240);
   return evidence.length ? `Dữ kiện hiện hành: ${evidence.join('; ')}.` : null;
@@ -200,6 +209,7 @@ export type CheckedProviderResult =
 export function checkProviderResult(
   result: ProviderResult,
   context: AiContext,
+  onInvalid?: (reason: 'RESULT_SHAPE' | 'RESULT_EVIDENCE') => void,
 ): CheckedProviderResult {
   if (
     result?.ok === false &&
@@ -228,6 +238,7 @@ export function checkProviderResult(
         !safeText(item?.title, 500) || !safeText(item.description, 2_000),
     )
   ) {
+    onInvalid?.('RESULT_SHAPE');
     return invalidOutput;
   }
 
@@ -237,6 +248,7 @@ export function checkProviderResult(
     result.evidenceIds.length > allowed.size ||
     evidenceIds.some((id) => !allowed.has(id))
   ) {
+    onInvalid?.('RESULT_EVIDENCE');
     return invalidOutput;
   }
   const { snapshotId } = context;
