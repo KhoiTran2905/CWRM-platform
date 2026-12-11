@@ -11,12 +11,18 @@ import { RiskAiContext } from './risk-ai-context.js';
 import { RiskSnapshotService } from './risk-snapshot.service.js';
 import { RiskTaskReader } from './risk-task.reader.js';
 import { RiskController } from './risk.controller.js';
+import { RiskRuleController } from './risk-rule.controller.js';
 
 /** Global để cấp TaskRiskReader cho task, assignment, raci và progress mà các module đó không import risk. */
 @Global()
 @Module({
   imports: [TaskModule, AssignmentModule, CapacityModule],
-  controllers: [RiskController, AlertController, DashboardController],
+  controllers: [
+    RiskController,
+    RiskRuleController,
+    AlertController,
+    DashboardController,
+  ],
   providers: [
     RiskSnapshotService,
     RiskAiContext,
